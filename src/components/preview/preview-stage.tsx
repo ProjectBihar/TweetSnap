@@ -20,7 +20,8 @@ type Props = {
  * requestAnimationFrame capture (MP4).
  */
 export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewStage(
-  { state }
+  { state },
+  _ref
 ) {
   const innerRef = useRef<HTMLDivElement>(null);
   const [stageSize, setStageSize] = useState({ w: 0, h: 0 });

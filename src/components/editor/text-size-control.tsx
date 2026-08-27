@@ -10,13 +10,16 @@ export function TextSizeControl() {
   const setTextSize = useEditorStore((s) => s.setTextSize);
 
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-2">
+      <h2 className="text-sm font-semibold text-foreground">Text size</h2>
       <div className="flex items-center justify-between">
-        <Label htmlFor="text-size-slider" className="text-xs text-muted-foreground">Text size</Label>
-        <span className="text-xs font-mono tabular-nums text-foreground">{textSize}px</span>
+        <span className="text-[11px] text-muted-foreground">Smaller</span>
+        <span className="text-xs font-mono font-medium tabular-nums bg-muted px-2 py-0.5 rounded">
+          {textSize}px
+        </span>
+        <span className="text-[11px] text-muted-foreground">Larger</span>
       </div>
       <Slider
-        id="text-size-slider"
         value={[textSize]}
         min={TEXT_SIZE_RANGE.min}
         max={TEXT_SIZE_RANGE.max}

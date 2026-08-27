@@ -1,8 +1,12 @@
 import type { ThemeMode } from "@/models/editor";
 
 /**
- * Theme tokens. The actual CSS variable mapping happens in globals.css —
- * this file just exposes the JS-side identifiers used by the appearance panel.
+ * Theme tokens for the PostCard itself. The page chrome uses Tailwind's
+ * bg-background/text-foreground variables (see globals.css).
+ *
+ * Twitter color palette:
+ *   - Light: pure white card, #0F1419 text, #536471 muted, #1D9BF0 verified blue
+ *   - Dark:  #15161A card, #F5F5F5 text, #71767B muted, #1D9BF0 verified blue
  */
 export type ThemeTokens = {
   bg: string;
@@ -15,23 +19,23 @@ export type ThemeTokens = {
 
 export const THEME_TOKENS: Record<ThemeMode, ThemeTokens> = {
   light: {
-    bg: "#F7F5F0", // warm off-white (paper-like)
+    bg: "#F3F4F6", // page background (matches reference dot grid)
     cardBg: "#FFFFFF",
-    cardBorder: "#EAE6DD",
-    text: "#0A0A0A",
-    textMuted: "#5C5C5C",
-    accent: "#0A0A0A",
+    cardBorder: "#EFF3F4",
+    text: "#0F1419",
+    textMuted: "#536471",
+    accent: "#1D9BF0",
   },
   dark: {
     bg: "#0B0B0C",
     cardBg: "#15161A",
-    cardBorder: "#27282E",
+    cardBorder: "#2F3336",
     text: "#F5F5F5",
-    textMuted: "#A1A1AA",
-    accent: "#F5F5F5",
+    textMuted: "#71767B",
+    accent: "#1D9BF0",
   },
 };
 
 export const CORNER_RADIUS_RANGE = { min: 0, max: 48, step: 1 } as const;
-export const TEXT_SIZE_RANGE = { min: 16, max: 48, step: 1 } as const;
-export const PADDING_RANGE = { min: 16, max: 96, step: 2 } as const;
+export const TEXT_SIZE_RANGE = { min: 14, max: 28, step: 1 } as const;
+export const PADDING_RANGE = { min: 16, max: 64, step: 2 } as const;

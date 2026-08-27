@@ -1,15 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import dynamic from "next/dynamic";
+import Image from "next/image";
+import { Download, Copy, Sparkles, RotateCcw } from "lucide-react";
 import { useEditorStore } from "@/store/editor-store";
 import { FIXTURE_POST } from "@/lib/fixtures";
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from "@/components/ui/accordion";
+import { resolveRatio } from "@/config/ratios";
+import { Button } from "@/components/ui/button";
+import { Toaster } from "@/components/ui/sonner";
+import { toast } from "sonner";
 import { SourceInput } from "@/components/editor/source-input";
 import { EditDetails } from "@/components/editor/edit-details";
 import { OutputRatio } from "@/components/editor/output-ratio";
@@ -19,10 +19,10 @@ import { TextSizeControl } from "@/components/editor/text-size-control";
 import { PaddingControl } from "@/components/editor/padding-control";
 import { ThreadControls } from "@/components/editor/thread-controls";
 import { FormatTabs } from "@/components/export/format-tabs";
-import { ExportButton } from "@/components/export/export-button";
-import { ThemeProvider } from "@/components/theme-provider";
+import { exportPng } from "@/lib/rendering/to-png";
+import { exportPdf } from "@/lib/rendering/to-pdf";
+import { exportMp4 } from "@/lib/rendering/to-mp4";
 
-// PreviewStage uses ResizeObserver + browser APIs — render client-only.
 const PreviewStage = dynamic(
   () => import("@/components/preview/preview-stage").then((m) => m.PreviewStage),
   { ssr: false }
@@ -30,31 +30,99 @@ const PreviewStage = dynamic(
 
 export default function Home() {
   const [mounted, setMounted] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [exportProgress, setExportProgress] = useState(0);
   const state = useEditorStore((s) => s.state);
   const loadPostIntoEditor = useEditorStore((s) => s.loadPostIntoEditor);
+  const setTextSize = useEditorStore((s) => s.setTextSize);
+  const setPadding = useEditorStore((s) => s.setPadding);
+  const setRatio = useEditorStore((s) => s.setRatio);
 
-  // Hydrate persisted store on mount (we set skipHydration: true).
+  // Hydrate persisted store on mount.
   useEffect(() => {
     useEditorStore.persist.rehydrate();
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setMounted(true);
   }, []);
 
-  // Seed with fixture on first mount if no post loaded yet — ensures the
-  // canvas is never empty.
+  // Seed with fixture on first mount.
   useEffect(() => {
     if (mounted && !state.post && !state.content.text) {
       loadPostIntoEditor(FIXTURE_POST);
     }
   }, [mounted, state.post, state.content.text, loadPostIntoEditor]);
 
-  // Apply theme class to <html> for shadcn dark variant.
+  // Apply dark class.
   useEffect(() => {
     if (!mounted) return;
     const root = document.documentElement;
     if (state.appearance.theme === "dark") root.classList.add("dark");
     else root.classList.remove("dark");
   }, [mounted, state.appearance.theme]);
+
+  const onExport = async () => {
+    const cardEl = document.querySelector<HTMLElement>("[data-tweetsnap-card]");
+    if (!cardEl) {
+      toast.error("Couldn't find card to export");
+      return;
+    }
+    setExporting(true);
+    setExportProgress(0);
+    try {
+      if (state.output.format === "png") {
+        const blob = await exportPng(cardEl, state, (p) => setExportProgress(Math.round(p * 100)));
+        triggerDownload(blob, `tweetsnap-${Date.now()}.png`);
+        toast.success("PNG downloaded");
+      } else if (state.output.format === "pdf") {
+        await exportPdf(cardEl, state);
+        toast.success("Print dialog opened — choose 'Save as PDF'");
+      } else {
+        const { blob, ext } = await exportMp4(cardEl, state, (f, total) => {
+          setExportProgress(Math.round((f / total) * 100));
+        });
+        triggerDownload(blob, `tweetsnap-${Date.now()}.${ext}`);
+        toast.success(`${ext.toUpperCase()} downloaded`);
+      }
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Export failed");
+    } finally {
+      setExporting(false);
+      setTimeout(() => setExportProgress(0), 1500);
+    }
+  };
+
+  const triggerDownload = (blob: Blob, filename: string) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  };
+
+  const onBestFit = async () => {
+    const { shrinkToFit, computeBestFit } = await import("@/lib/rendering/best-fit");
+    if (state.output.ratio === "best-fit") {
+      const bf = computeBestFit(state, 1200, 1200);
+      const fit = shrinkToFit(state, bf.ratioId);
+      setTextSize(fit.textSize);
+      setPadding(fit.padding);
+      setRatio(bf.ratioId);
+      toast.success(`Best fit: ${bf.ratioId}`);
+    } else {
+      const fit = shrinkToFit(state, state.output.ratio);
+      setTextSize(fit.textSize);
+      setPadding(fit.padding);
+      toast.success("Adjusted to fit");
+    }
+  };
+
+  const onReset = () => {
+    useEditorStore.getState().resetEditor();
+    loadPostIntoEditor(FIXTURE_POST);
+    toast.info("Reset to defaults");
+  };
 
   if (!mounted) {
     return (
@@ -64,91 +132,114 @@ export default function Home() {
     );
   }
 
+  const ratio = resolveRatio(state.output.ratio);
+
   return (
-    <ThemeProvider>
-      <div className="min-h-screen flex flex-col bg-background">
-        {/* Header */}
-        <header className="border-b border-border bg-background/80 backdrop-blur-sm sticky top-0 z-30">
-          <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <div className="w-7 h-7 rounded-md bg-foreground flex items-center justify-center">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none">
-                  <path d="M3 3L21 21M21 3L3 21" stroke="white" strokeWidth="3" strokeLinecap="round" />
-                </svg>
-              </div>
-              <h1 className="text-base font-semibold tracking-tight">TweetSnap</h1>
-              <span className="ml-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground bg-muted px-1.5 py-0.5 rounded">
-                Beta
-              </span>
-            </div>
-            <div className="text-xs text-muted-foreground hidden sm:block">
-              $0 forever · single user
-            </div>
+    <div className="h-screen flex flex-col bg-[#F3F4F6] dark:bg-[#0B0B0C] overflow-hidden">
+      {/* Header — fixed top */}
+      <header className="h-14 border-b border-border bg-white dark:bg-[#15161A] flex-shrink-0 flex items-center justify-between px-4 sm:px-6">
+        {/* Left: brand */}
+        <div className="flex items-center gap-3 min-w-0">
+          <Image
+            src="/twittersnaps-logo.svg"
+            alt="TwitterSnaps"
+            width={32}
+            height={32}
+            className="flex-shrink-0"
+            priority
+          />
+          <div className="flex items-center gap-2 min-w-0">
+            <h1 className="text-base font-bold tracking-tight text-foreground truncate">
+              TwitterSnaps
+            </h1>
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-red-600 bg-red-50 border border-red-200 px-1.5 py-0.5 rounded">
+              Beta
+            </span>
           </div>
-        </header>
+          <span className="hidden md:block text-xs text-muted-foreground ml-2 truncate">
+            Screenshot, upgraded.
+          </span>
+        </div>
 
-        {/* Main content — two-column responsive */}
-        <main className="flex-1 max-w-[1600px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
-          <div className="grid grid-cols-1 lg:grid-cols-[1fr_400px] gap-6 h-[calc(100vh-7rem)]">
-            {/* Preview */}
-            <div className="min-h-[400px] lg:min-h-0">
-              <PreviewStage state={state} />
+        {/* Right: dimensions + format tabs + download */}
+        <div className="flex items-center gap-3">
+          <span className="hidden lg:inline text-xs font-mono text-muted-foreground tabular-nums">
+            {ratio.width} × {ratio.height}
+          </span>
+          <FormatTabs compact />
+          <Button
+            onClick={onExport}
+            disabled={exporting}
+            size="sm"
+            className="h-9 bg-foreground hover:bg-foreground/90"
+          >
+            {exporting ? (
+              <>
+                <div className="h-3.5 w-3.5 mr-1.5 rounded-full border-2 border-current border-r-transparent animate-spin" />
+                {exportProgress}%
+              </>
+            ) : (
+              <>
+                <Download size={14} className="mr-1.5" />
+                Download
+              </>
+            )}
+          </Button>
+          <Button variant="outline" size="icon" className="h-9 w-9" disabled aria-label="Copy image">
+            <Copy size={14} />
+          </Button>
+        </div>
+      </header>
+
+      {/* Main — two-column, no page scroll */}
+      <main className="flex-1 grid grid-cols-1 lg:grid-cols-[1fr_380px] overflow-hidden">
+        {/* Preview area */}
+        <section className="relative bg-[#F3F4F6] dark:bg-[#0B0B0C] overflow-hidden">
+          <PreviewStage state={state} />
+        </section>
+
+        {/* Control panel — scrolls internally */}
+        <aside
+          aria-label="Editor controls"
+          className="bg-white dark:bg-[#15161A] border-l border-border overflow-y-auto"
+          style={{ scrollbarWidth: "thin" }}
+        >
+          <div className="p-5 space-y-5">
+            <SourceInput />
+
+            {/* Best fit + Reset */}
+            <div className="flex gap-2">
+              <Button onClick={onBestFit} size="sm" className="flex-1 h-9 bg-foreground hover:bg-foreground/90">
+                <Sparkles size={14} className="mr-1.5" />
+                Best fit
+              </Button>
+              <Button onClick={onReset} variant="outline" size="sm" className="h-9">
+                <RotateCcw size={14} className="mr-1.5" />
+                Reset
+              </Button>
             </div>
 
-            {/* Settings panel */}
-            <aside
-              aria-label="Editor controls"
-              className="overflow-y-auto pr-1 -mr-1 max-h-[calc(100vh-7rem)]"
-              style={{ scrollbarWidth: "thin" }}
-            >
-              <div className="space-y-5">
-                <SourceInput />
+            <OutputRatio />
+            <AppearanceControls />
+            <StyleControls />
+            <ThreadControls />
+            <TextSizeControl />
+            <PaddingControl />
 
-                <Accordion type="multiple" defaultValue={["details", "ratio", "appearance", "thread", "export"]} className="space-y-2">
-                  <AccordionItem value="details" className="border rounded-lg px-3">
-                    <AccordionTrigger className="text-sm font-semibold py-3">Edit details</AccordionTrigger>
-                    <AccordionContent className="pt-2">
-                      <EditDetails />
-                    </AccordionContent>
-                  </AccordionItem>
-
-                  <AccordionItem value="ratio" className="border rounded-lg px-3">
-                    <AccordionTrigger className="text-sm font-semibold py-3">Output ratio</AccordionTrigger>
-                    <AccordionContent className="pt-2">
-                      <OutputRatio />
-                    </AccordionContent>
-                  </AccordionItem>
-
-                  <AccordionItem value="appearance" className="border rounded-lg px-3">
-                    <AccordionTrigger className="text-sm font-semibold py-3">Appearance</AccordionTrigger>
-                    <AccordionContent className="pt-2 space-y-4">
-                      <AppearanceControls />
-                      <StyleControls />
-                      <TextSizeControl />
-                      <PaddingControl />
-                    </AccordionContent>
-                  </AccordionItem>
-
-                  <AccordionItem value="thread" className="border rounded-lg px-3">
-                    <AccordionTrigger className="text-sm font-semibold py-3">Thread &amp; quote</AccordionTrigger>
-                    <AccordionContent className="pt-2">
-                      <ThreadControls />
-                    </AccordionContent>
-                  </AccordionItem>
-
-                  <AccordionItem value="export" className="border rounded-lg px-3">
-                    <AccordionTrigger className="text-sm font-semibold py-3">Export</AccordionTrigger>
-                    <AccordionContent className="pt-2 space-y-3">
-                      <FormatTabs />
-                      <ExportButton />
-                    </AccordionContent>
-                  </AccordionItem>
-                </Accordion>
+            {/* Edit details — placed last so it's collapsed by default */}
+            <details className="border rounded-lg">
+              <summary className="cursor-pointer px-3 py-2.5 text-sm font-semibold select-none">
+                Edit details
+              </summary>
+              <div className="p-3 pt-0">
+                <EditDetails />
               </div>
-            </aside>
+            </details>
           </div>
-        </main>
-      </div>
-    </ThemeProvider>
+        </aside>
+      </main>
+
+      <Toaster richColors position="bottom-right" />
+    </div>
   );
 }

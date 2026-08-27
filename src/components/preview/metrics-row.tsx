@@ -1,36 +1,78 @@
 "use client";
 
 import { memo } from "react";
-import { MessageCircle, Repeat2, Heart, BarChart3 } from "lucide-react";
 import type { Metrics } from "@/models/post";
-import { THEME_TOKENS } from "@/config/themes";
-import { formatCount } from "@/lib/sanitize";
 
 type Props = {
   metrics: Metrics;
   theme: "light" | "dark";
   style: "standard" | "minimalist";
-  size?: "standard" | "compact";
 };
 
-function MetricsRowBase({ metrics, theme, style, size = "standard" }: Props) {
-  const tokens = THEME_TOKENS[theme];
-  const iconSize = size === "compact" ? 16 : 18;
-  const muted = tokens.textMuted;
+/**
+ * Twitter metrics row — uses Twitter's actual iconography:
+ *   - Comment (speech bubble)
+ *   - Repost (arrows)
+ *   - Like (heart)
+ *   - Views (bar chart)
+ *
+ * In standard mode: icon + count, with brand colors on hover/active.
+ * In minimalist mode: just numbers + labels, no icons.
+ */
 
-  const items: { icon: typeof Heart; label: string; value: number | undefined; color?: string }[] = [
-    { icon: MessageCircle, label: "replies", value: metrics.replies },
-    { icon: Repeat2, label: "reposts", value: metrics.reposts },
-    { icon: Heart, label: "likes", value: metrics.likes, color: theme === "dark" ? "#F87171" : "#EF4444" },
-    { icon: BarChart3, label: "views", value: metrics.views },
-  ];
+// Inline SVG icons — match Twitter's actual icon style.
+function CommentIcon({ size, color }: { size: number; color: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path
+        d="M1.751 10c0-4.42 3.584-8 8.005-8h4.366c4.49 0 8.129 3.64 8.129 8.13 0 2.96-1.607 5.68-4.196 7.11l-8.054 4.46v-3.69h-.067c-4.49.1-8.183-3.51-8.183-8.01zm8.005-6c-3.314 0-6.005 2.69-6.005 6 0 3.37 2.77 6.08 6.138 6.01l.351-.01h1.761v2.01l3.66-2.03c1.95-1.08 3.16-3.13 3.16-5.36 0-3.39-2.76-6.13-6.129-6.13H9.756z"
+        fill={color}
+      />
+    </svg>
+  );
+}
 
-  if (style === "minimalist") {
-    // Minimalist: render plain "123 likes · 456 reposts" text inline, no icons.
+function RepostIcon({ size, color }: { size: number; color: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path
+        d="M4.5 3.88l4.432 4.14-1.364 1.46L5.5 7.55V16c0 1.1.896 2 2 2H13v2H7.5c-2.209 0-4-1.79-4-4V7.55L1.432 9.48.068 8.02 4.5 3.88zM18.5 20.12l-4.432-4.14 1.364-1.46 2.068 1.93V8c0-1.1-.896-2-2-2H11V4h6.5c2.209 0 4 1.79 4 4v9.45l2.068-1.93 1.364 1.46-4.432 4.14z"
+        fill={color}
+      />
+    </svg>
+  );
+}
+
+function LikeIcon({ size, color }: { size: number; color: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path
+        d="M16.697 5.5c-1.222-.06-2.679.51-3.89 2.16l-.805 1.09-.806-1.09C9.984 6.01 8.526 5.44 7.304 5.5c-1.243.07-2.349.78-2.91 1.91-.552 1.12-.633 2.67.207 4.29.816 1.575 2.517 3.234 5.463 4.713l.042.022.041-.022c2.946-1.479 4.647-3.138 5.463-4.713.84-1.62.759-3.17.207-4.29-.562-1.13-1.668-1.84-2.91-1.91zm4.124 8.36c-1.04 2-3.07 3.97-6.245 5.55l-.041.022-.042-.022c-3.176-1.58-5.206-3.55-6.245-5.55-1.047-2.014-.946-3.95-.224-5.412.79-1.597 2.298-2.564 3.864-2.654 1.56-.09 3.155.55 4.243 2.02 1.088-1.47 2.683-2.11 4.243-2.02 1.566.09 3.074 1.057 3.864 2.654.722 1.462.823 3.398-.224 5.412z"
+        fill={color}
+      />
+    </svg>
+  );
+}
+
+function ViewsIcon({ size, color }: { size: number; color: string }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden>
+      <path
+        d="M8.75 21V3h2v18h-2zM18 21V8.5h2V21h-2zM4.5 21l.01-9H6.5v9h-2zM13.5 21v-6h2v6h-2z"
+        fill={color}
+      />
+    </svg>
+  );
+}
+
+function MetricsRowBase({ metrics, theme, style: stylePreset }: Props) {
+  const muted = theme === "dark" ? "#71767B" : "#536471";
+
+  if (stylePreset === "minimalist") {
     const parts: string[] = [];
-    if (metrics.replies !== undefined) parts.push(`${formatCount(metrics.replies)} replies`);
-    if (metrics.reposts !== undefined) parts.push(`${formatCount(metrics.reposts)} reposts`);
-    if (metrics.likes !== undefined) parts.push(`${formatCount(metrics.likes)} likes`);
+    if (metrics.replies !== undefined) parts.push(`${metrics.replies} replies`);
+    if (metrics.reposts !== undefined) parts.push(`${metrics.reposts} reposts`);
+    if (metrics.likes !== undefined) parts.push(`${metrics.likes} likes`);
     if (metrics.views !== undefined) parts.push(`${formatCount(metrics.views)} views`);
     if (parts.length === 0) return null;
     return (
@@ -38,10 +80,10 @@ function MetricsRowBase({ metrics, theme, style, size = "standard" }: Props) {
         style={{
           display: "flex",
           flexWrap: "wrap",
-          gap: "6px 14px",
+          gap: "4px 14px",
           color: muted,
-          fontSize: size === "compact" ? 13 : 14,
-          marginTop: 12,
+          fontSize: 13,
+          marginTop: 8,
         }}
       >
         {parts.map((p, i) => (
@@ -51,30 +93,47 @@ function MetricsRowBase({ metrics, theme, style, size = "standard" }: Props) {
     );
   }
 
+  const items: { icon: typeof CommentIcon; label: string; value: number | undefined }[] = [
+    { icon: CommentIcon, label: "replies", value: metrics.replies },
+    { icon: RepostIcon, label: "reposts", value: metrics.reposts },
+    { icon: LikeIcon, label: "likes", value: metrics.likes },
+    { icon: ViewsIcon, label: "views", value: metrics.views },
+  ];
+
   return (
     <div
       style={{
         display: "flex",
         alignItems: "center",
-        gap: size === "compact" ? 18 : 28,
-        marginTop: 14,
+        gap: 28,
         color: muted,
       }}
     >
-      {items.map(({ icon: Icon, label, value, color }) => (
+      {items.map(({ icon: Icon, label, value }) => (
         <div
           key={label}
           style={{ display: "flex", alignItems: "center", gap: 6 }}
-          aria-label={`${formatCount(value) || 0} ${label}`}
+          aria-label={`${value ?? 0} ${label}`}
         >
-          <Icon size={iconSize} strokeWidth={1.8} style={{ color: color ?? muted }} />
-          <span style={{ fontSize: size === "compact" ? 13 : 14, color: muted, fontVariantNumeric: "tabular-nums" }}>
+          <Icon size={18} color={muted} />
+          <span style={{ fontSize: 14, color: muted, fontVariantNumeric: "tabular-nums" }}>
             {value !== undefined ? formatCount(value) : ""}
           </span>
         </div>
       ))}
     </div>
   );
+}
+
+function formatCount(n: number | undefined): string {
+  if (n === undefined || n === null || Number.isNaN(n)) return "";
+  if (n < 1000) return String(n);
+  if (n < 1_000_000) {
+    const v = n / 1000;
+    return (v >= 100 ? Math.round(v) : Math.round(v * 10) / 10) + "K";
+  }
+  const v = n / 1_000_000;
+  return (v >= 100 ? Math.round(v) : Math.round(v * 10) / 10) + "M";
 }
 
 export const MetricsRow = memo(MetricsRowBase);

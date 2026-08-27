@@ -4,8 +4,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
-import { Button } from "@/components/ui/button";
-import { Sparkles } from "lucide-react";
 import { useEditorStore } from "@/store/editor-store";
 import { formatCount } from "@/lib/sanitize";
 
@@ -21,17 +19,12 @@ export function EditDetails() {
   const setDateLabel = useEditorStore((s) => s.setDateLabel);
 
   return (
-    <section className="space-y-3" aria-label="Edit details">
-      <div className="flex items-center justify-between">
-        <h3 className="sr-only">Edit details</h3>
-        <span className="text-xs text-muted-foreground">All fields editable</span>
-      </div>
-
-      <div className="space-y-2">
+    <div className="space-y-3">
+      <div className="space-y-1.5">
         <Label htmlFor="tweet-text" className="text-xs text-muted-foreground">Tweet text</Label>
         <Textarea
           id="tweet-text"
-          rows={5}
+          rows={4}
           value={state.content.text}
           onChange={(e) => setText(e.target.value)}
           placeholder="What's happening?"
@@ -39,7 +32,6 @@ export function EditDetails() {
         />
         <div className="flex justify-between text-[11px] text-muted-foreground">
           <span>{state.content.text.length} chars</span>
-          <span>Manual entry always works</span>
         </div>
       </div>
 
@@ -51,7 +43,7 @@ export function EditDetails() {
             value={state.content.displayName}
             onChange={(e) => setDisplayName(e.target.value)}
             placeholder="Display name"
-            className="h-9 text-sm"
+            className="h-8 text-sm"
           />
         </div>
         <div className="space-y-1.5">
@@ -61,20 +53,20 @@ export function EditDetails() {
             value={state.content.username}
             onChange={(e) => setUsername(e.target.value.replace(/^@/, ""))}
             placeholder="username"
-            className="h-9 text-sm"
+            className="h-8 text-sm"
           />
         </div>
       </div>
 
       <div className="space-y-1.5">
-        <Label htmlFor="avatar-url" className="text-xs text-muted-foreground">Avatar URL (optional)</Label>
+        <Label htmlFor="avatar-url" className="text-xs text-muted-foreground">Avatar URL</Label>
         <Input
           id="avatar-url"
           type="url"
           value={state.content.avatarUrl ?? ""}
           onChange={(e) => setAvatarUrl(e.target.value)}
           placeholder="https://…"
-          className="h-9 text-sm"
+          className="h-8 text-sm"
         />
       </div>
 
@@ -117,7 +109,7 @@ export function EditDetails() {
             value={state.content.timeLabel}
             onChange={(e) => setTimeLabel(e.target.value)}
             placeholder="3:32 PM"
-            className="h-9 text-sm"
+            className="h-8 text-sm"
           />
         </div>
         <div className="space-y-1.5">
@@ -127,49 +119,10 @@ export function EditDetails() {
             value={state.content.dateLabel}
             onChange={(e) => setDateLabel(e.target.value)}
             placeholder="Aug 27, 2026"
-            className="h-9 text-sm"
+            className="h-8 text-sm"
           />
         </div>
       </div>
-    </section>
-  );
-}
-
-/**
- * "Best fit" action button — adjusts the card's textSize and padding to fit
- * content inside the currently-selected ratio without clipping.
- */
-export function BestFitButton() {
-  const state = useEditorStore((s) => s.state);
-  const setTextSize = useEditorStore((s) => s.setTextSize);
-  const setPadding = useEditorStore((s) => s.setPadding);
-  const setRatio = useEditorStore((s) => s.setRatio);
-
-  const onClick = async () => {
-    const { shrinkToFit, computeBestFit } = await import("@/lib/rendering/best-fit");
-    if (state.output.ratio === "best-fit") {
-      const bf = computeBestFit(state, 1200, 1200);
-      const fit = shrinkToFit(state, bf.ratioId);
-      setTextSize(fit.textSize);
-      setPadding(fit.padding);
-      setRatio(bf.ratioId);
-    } else {
-      const fit = shrinkToFit(state, state.output.ratio);
-      setTextSize(fit.textSize);
-      setPadding(fit.padding);
-    }
-  };
-
-  return (
-    <Button
-      type="button"
-      variant="outline"
-      size="sm"
-      onClick={onClick}
-      className="w-full"
-    >
-      <Sparkles size={14} className="mr-1.5" />
-      Best fit
-    </Button>
+    </div>
   );
 }

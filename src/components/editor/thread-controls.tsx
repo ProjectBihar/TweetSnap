@@ -18,20 +18,20 @@ export function ThreadControls() {
 
   return (
     <section className="space-y-2" aria-label="Thread & quote">
-      <h3 className="sr-only">Thread &amp; quote</h3>
+      <h2 className="text-sm font-semibold text-foreground">Thread &amp; quote</h2>
 
       <div className="grid grid-cols-2 gap-1.5">
         <button
           type="button"
           onClick={() => setThreadMode("this-post")}
           aria-pressed={thread.mode === "this-post"}
-          disabled={!hasThread && thread.mode === "this-post" ? false : !hasThread}
+          disabled={!hasThread && thread.mode !== "this-post"}
           className={cn(
-            "h-9 rounded-md text-xs font-medium border transition-colors",
+            "h-8 rounded-md text-xs font-medium border transition-colors",
             thread.mode === "this-post"
               ? "bg-foreground text-background border-foreground"
               : "bg-background text-foreground/70 border-border hover:bg-muted",
-            !hasThread && "opacity-50 cursor-not-allowed"
+            !hasThread && thread.mode !== "this-post" && "opacity-50 cursor-not-allowed"
           )}
         >
           This post
@@ -42,7 +42,7 @@ export function ThreadControls() {
           aria-pressed={thread.mode === "full-thread"}
           disabled={!hasThread}
           className={cn(
-            "h-9 rounded-md text-xs font-medium border transition-colors",
+            "h-8 rounded-md text-xs font-medium border transition-colors",
             thread.mode === "full-thread"
               ? "bg-foreground text-background border-foreground"
               : "bg-background text-foreground/70 border-border hover:bg-muted",
@@ -52,9 +52,6 @@ export function ThreadControls() {
           Full thread{hasThread ? ` (${post?.threadPosts.length})` : ""}
         </button>
       </div>
-      {!hasThread && (
-        <p className="text-[11px] text-muted-foreground">No thread detected for this post.</p>
-      )}
 
       <div className="flex items-center justify-between py-1">
         <div className="space-y-0.5">

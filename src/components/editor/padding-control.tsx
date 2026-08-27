@@ -9,14 +9,22 @@ export function PaddingControl() {
   const padding = useEditorStore((s) => s.state.appearance.padding);
   const setPadding = useEditorStore((s) => s.setPadding);
 
+  // Map padding 16-96 to 0-100% for display.
+  const pct = Math.round(
+    ((padding - PADDING_RANGE.min) / (PADDING_RANGE.max - PADDING_RANGE.min)) * 100
+  );
+
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-2">
+      <h2 className="text-sm font-semibold text-foreground">Padding</h2>
       <div className="flex items-center justify-between">
-        <Label htmlFor="padding-slider" className="text-xs text-muted-foreground">Padding</Label>
-        <span className="text-xs font-mono tabular-nums text-foreground">{padding}px</span>
+        <span className="text-[11px] text-muted-foreground">Tighter</span>
+        <span className="text-xs font-mono font-medium tabular-nums bg-muted px-2 py-0.5 rounded">
+          {pct}%
+        </span>
+        <span className="text-[11px] text-muted-foreground">Looser</span>
       </div>
       <Slider
-        id="padding-slider"
         value={[padding]}
         min={PADDING_RANGE.min}
         max={PADDING_RANGE.max}

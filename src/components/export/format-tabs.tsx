@@ -11,9 +11,38 @@ const FORMATS: { id: ExportFormat; label: string; icon: typeof ImageIcon; hint: 
   { id: "mp4", label: "MP4", icon: Video, hint: "1.5s reveal animation" },
 ];
 
-export function FormatTabs() {
+export function FormatTabs({ compact = false }: { compact?: boolean }) {
   const format = useEditorStore((s) => s.state.output.format);
   const setFormat = useEditorStore((s) => s.setFormat);
+
+  if (compact) {
+    return (
+      <div className="flex items-center bg-muted rounded-md p-0.5 gap-0.5">
+        {FORMATS.map((f) => {
+          const isActive = format === f.id;
+          const Icon = f.icon;
+          return (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => setFormat(f.id)}
+              aria-pressed={isActive}
+              title={f.hint}
+              className={cn(
+                "h-8 px-2.5 rounded text-xs font-medium transition-colors flex items-center gap-1",
+                isActive
+                  ? "bg-background text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              <Icon size={12} />
+              {f.label}
+            </button>
+          );
+        })}
+      </div>
+    );
+  }
 
   return (
     <section className="space-y-2" aria-label="Export format">
@@ -30,13 +59,13 @@ export function FormatTabs() {
               aria-pressed={isActive}
               title={f.hint}
               className={cn(
-                "h-16 rounded-md border flex flex-col items-center justify-center gap-1 transition-colors",
+                "h-14 rounded-md border flex flex-col items-center justify-center gap-1 transition-colors",
                 isActive
                   ? "bg-foreground text-background border-foreground"
                   : "bg-background text-foreground/70 border-border hover:bg-muted"
               )}
             >
-              <Icon size={18} />
+              <Icon size={16} />
               <span className="text-xs font-medium">{f.label}</span>
             </button>
           );
