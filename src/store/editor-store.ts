@@ -1,0 +1,181 @@
+"use client";
+
+import { create } from "zustand";
+import { persist, createJSONStorage } from "zustand/middleware";
+import type { EditorState, OutputRatioId, ExportFormat } from "@/models/editor";
+import { DEFAULT_EDITOR_STATE } from "@/models/editor";
+import type { PostModel } from "@/models/post";
+import { formatTimeLabel, formatDateLabel, clamp } from "@/lib/sanitize";
+import {
+  CORNER_RADIUS_RANGE,
+  TEXT_SIZE_RANGE,
+  PADDING_RANGE,
+} from "@/config/themes";
+
+/**
+ * Zustand store for the editor.
+ *
+ * Holds the *full* editor state and exposes granular setters so any control
+ * can update one field without re-rendering the rest. Persisted to localStorage
+ * (theme + last-appearance prefs only — source URL & fetched post are NOT
+ * persisted, to avoid stale cache across sessions).
+ */
+
+type Store = {
+  state: EditorState;
+  // Bulk setters
+  setPost: (post: PostModel) => void;
+  resetEditor: () => void;
+  setSourceUrl: (url: string) => void;
+  loadPostIntoEditor: (post: PostModel) => void;
+  // Field setters — content
+  setText: (text: string) => void;
+  setDisplayName: (name: string) => void;
+  setUsername: (username: string) => void;
+  setAvatarUrl: (url: string) => void;
+  setVerified: (v: boolean) => void;
+  setMetric: (key: "replies" | "reposts" | "likes" | "views", value: number | undefined) => void;
+  setTimeLabel: (s: string) => void;
+  setDateLabel: (s: string) => void;
+  // Field setters — output
+  setRatio: (r: OutputRatioId) => void;
+  setFormat: (f: ExportFormat) => void;
+  // Field setters — appearance
+  setTheme: (t: "light" | "dark") => void;
+  setCurve: (n: number) => void;
+  setLogoStyle: (l: "classic" | "current") => void;
+  setStylePreset: (s: "standard" | "minimalist") => void;
+  setTextSize: (n: number) => void;
+  setPadding: (n: number) => void;
+  // Field setters — thread
+  setThreadMode: (m: "this-post" | "full-thread") => void;
+  setShowParentPost: (b: boolean) => void;
+  setShowParentMedia: (b: boolean) => void;
+  setShowQuotedPost: (b: boolean) => void;
+};
+
+export const useEditorStore = create<Store>()(
+  persist(
+    (set) => ({
+      state: { ...DEFAULT_EDITOR_STATE },
+
+      setPost: (post) =>
+        set((s) => ({ state: { ...s.state, post } })),
+
+      resetEditor: () =>
+        set(() => ({ state: { ...DEFAULT_EDITOR_STATE } })),
+
+      setSourceUrl: (url) =>
+        set((s) => ({ state: { ...s.state, sourceUrl: url } })),
+
+      /**
+       * Replace the entire editor state from a freshly fetched (or fixture) post.
+       * Time/date labels are derived from createdAt so the user can edit them
+       * later if they want a different formatting.
+       */
+      loadPostIntoEditor: (post) =>
+        set((s) => ({
+          state: {
+            ...s.state,
+            post,
+            sourceUrl: s.state.sourceUrl,
+            content: {
+              ...s.state.content,
+              text: post.text,
+              displayName: post.author.name,
+              username: post.author.username,
+              avatarUrl: post.author.avatarUrl,
+              verified: post.author.verified ?? false,
+              replies: post.metrics.replies,
+              reposts: post.metrics.reposts,
+              likes: post.metrics.likes,
+              views: post.metrics.views,
+              timeLabel: formatTimeLabel(post.createdAt),
+              dateLabel: formatDateLabel(post.createdAt),
+            },
+          },
+        })),
+
+      setText: (text) =>
+        set((s) => ({ state: { ...s.state, content: { ...s.state.content, text } } })),
+      setDisplayName: (displayName) =>
+        set((s) => ({ state: { ...s.state, content: { ...s.state.content, displayName } } })),
+      setUsername: (username) =>
+        set((s) => ({ state: { ...s.state, content: { ...s.state.content, username } } })),
+      setAvatarUrl: (avatarUrl) =>
+        set((s) => ({
+          state: { ...s.state, content: { ...s.state.content, avatarUrl: avatarUrl || undefined } },
+        })),
+      setVerified: (verified) =>
+        set((s) => ({ state: { ...s.state, content: { ...s.state.content, verified } } })),
+      setMetric: (key, value) =>
+        set((s) => ({
+          state: {
+            ...s.state,
+            content: { ...s.state.content, [key]: value },
+          },
+        })),
+      setTimeLabel: (timeLabel) =>
+        set((s) => ({ state: { ...s.state, content: { ...s.state.content, timeLabel } } })),
+      setDateLabel: (dateLabel) =>
+        set((s) => ({ state: { ...s.state, content: { ...s.state.content, dateLabel } } })),
+
+      setRatio: (ratio) =>
+        set((s) => ({ state: { ...s.state, output: { ...s.state.output, ratio } } })),
+      setFormat: (format) =>
+        set((s) => ({ state: { ...s.state, output: { ...s.state.output, format } } })),
+
+      setTheme: (theme) =>
+        set((s) => ({ state: { ...s.state, appearance: { ...s.state.appearance, theme } } })),
+      setCurve: (n) =>
+        set((s) => ({
+          state: {
+            ...s.state,
+            appearance: { ...s.state.appearance, curve: clamp(n, CORNER_RADIUS_RANGE.min, CORNER_RADIUS_RANGE.max) },
+          },
+        })),
+      setLogoStyle: (logoStyle) =>
+        set((s) => ({ state: { ...s.state, appearance: { ...s.state.appearance, logoStyle } } })),
+      setStylePreset: (style) =>
+        set((s) => ({ state: { ...s.state, appearance: { ...s.state.appearance, style } } })),
+      setTextSize: (n) =>
+        set((s) => ({
+          state: {
+            ...s.state,
+            appearance: { ...s.state.appearance, textSize: clamp(n, TEXT_SIZE_RANGE.min, TEXT_SIZE_RANGE.max) },
+          },
+        })),
+      setPadding: (n) =>
+        set((s) => ({
+          state: {
+            ...s.state,
+            appearance: { ...s.state.appearance, padding: clamp(n, PADDING_RANGE.min, PADDING_RANGE.max) },
+          },
+        })),
+
+      setThreadMode: (mode) =>
+        set((s) => ({ state: { ...s.state, thread: { ...s.state.thread, mode } } })),
+      setShowParentPost: (showParentPost) =>
+        set((s) => ({ state: { ...s.state, thread: { ...s.state.thread, showParentPost } } })),
+      setShowParentMedia: (showParentMedia) =>
+        set((s) => ({ state: { ...s.state, thread: { ...s.state.thread, showParentMedia } } })),
+      setShowQuotedPost: (showQuotedPost) =>
+        set((s) => ({ state: { ...s.state, thread: { ...s.state.thread, showQuotedPost } } })),
+    }),
+    {
+      name: "tweetsnap-editor",
+      storage: createJSONStorage(() => localStorage),
+      // Only persist appearance prefs — never persist fetched post / source URL.
+      partialize: (s) => ({
+        state: {
+          ...DEFAULT_EDITOR_STATE,
+          appearance: s.state.appearance,
+          output: s.state.output,
+          thread: s.state.thread,
+        },
+      }),
+      // Skip hydration during SSR to avoid mismatch.
+      skipHydration: true,
+    }
+  )
+);
