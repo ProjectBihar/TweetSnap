@@ -72,29 +72,41 @@ export const useEditorStore = create<Store>()(
        * Replace the entire editor state from a freshly fetched (or fixture) post.
        * Time/date labels are derived from createdAt so the user can edit them
        * later if they want a different formatting.
+       *
+       * If the post is part of a self-thread (has threadPosts), auto-enable
+       * "full-thread" mode so the user sees the full thread by default.
        */
       loadPostIntoEditor: (post) =>
-        set((s) => ({
-          state: {
-            ...s.state,
-            post,
-            sourceUrl: s.state.sourceUrl,
-            content: {
-              ...s.state.content,
-              text: post.text,
-              displayName: post.author.name,
-              username: post.author.username,
-              avatarUrl: post.author.avatarUrl,
-              verified: post.author.verified ?? false,
-              replies: post.metrics.replies,
-              reposts: post.metrics.reposts,
-              likes: post.metrics.likes,
-              views: post.metrics.views,
-              timeLabel: formatTimeLabel(post.createdAt),
-              dateLabel: formatDateLabel(post.createdAt),
+        set((s) => {
+          const hasThread = (post.threadPosts?.length ?? 0) > 0;
+          return {
+            state: {
+              ...s.state,
+              post,
+              sourceUrl: s.state.sourceUrl,
+              content: {
+                ...s.state.content,
+                text: post.text,
+                displayName: post.author.name,
+                username: post.author.username,
+                avatarUrl: post.author.avatarUrl,
+                verified: post.author.verified ?? false,
+                replies: post.metrics.replies,
+                reposts: post.metrics.reposts,
+                likes: post.metrics.likes,
+                views: post.metrics.views,
+                timeLabel: formatTimeLabel(post.createdAt),
+                dateLabel: formatDateLabel(post.createdAt),
+              },
+              // Auto-enable full-thread mode when the post has threadPosts.
+              thread: {
+                ...s.state.thread,
+                mode: hasThread ? "full-thread" : s.state.thread.mode,
+                showQuotedPost: post.quotedPost ? true : s.state.thread.showQuotedPost,
+              },
             },
-          },
-        })),
+          };
+        }),
 
       setText: (text) =>
         set((s) => ({ state: { ...s.state, content: { ...s.state.content, text } } })),

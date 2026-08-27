@@ -6,7 +6,6 @@ import { Input } from "@/components/ui/input";
 import { useEditorStore } from "@/store/editor-store";
 import { fetchPostFromUrl } from "@/lib/fetch/client";
 import { parseTweetUrl } from "@/lib/fetch/urls";
-import { ALL_FIXTURES } from "@/lib/fixtures";
 
 export function SourceInput() {
   const state = useEditorStore((s) => s.state);
@@ -57,15 +56,6 @@ export function SourceInput() {
     } catch {
       // clipboard read denied — ignore silently
     }
-  };
-
-  const loadFixtureByKey = (key: string) => {
-    const post = ALL_FIXTURES[key];
-    if (!post) return;
-    setSourceUrl("");
-    loadPostIntoEditor(post);
-    setStatus("ok");
-    setErrorMsg("");
   };
 
   return (
@@ -134,23 +124,6 @@ export function SourceInput() {
           </div>
         </div>
       )}
-
-      {/* Fixture quick-loader — comprehensive test cases. */}
-      <div className="space-y-1.5 pt-1">
-        <span className="text-[11px] uppercase tracking-wide text-muted-foreground">Demo fixtures</span>
-        <div className="flex flex-wrap gap-1">
-          {Object.keys(ALL_FIXTURES).map((key) => (
-            <button
-              key={key}
-              type="button"
-              onClick={() => loadFixtureByKey(key)}
-              className="h-6 px-2 rounded text-[11px] font-medium border bg-background text-foreground/70 border-border hover:bg-muted transition-colors"
-            >
-              {key}
-            </button>
-          ))}
-        </div>
-      </div>
     </section>
   );
 }

@@ -304,3 +304,74 @@ Stage Summary:
 - Same component renders all tweet variants (top-level, thread sub-post, quoted, parent) — no special cases
 - 11 comprehensive test fixtures cover the full validation matrix
 - Lint clean, dev server compiles without errors
+
+---
+Task ID: 5
+Agent: main (super-z)
+Task: Refactor per user feedback — remove demo fixtures, fix tweet hierarchy (Tweet A quoting Tweet B with image), thread auto-ON, preview fit-to-screen, single-pill flip buttons for theme + logo, decouple card theme from page chrome, use original Twitter icons, logo aligned with name row.
+
+Work Log:
+- Removed "Demo fixtures" section from SourceInput (was a dev-only block)
+- Added temporary ?fixture=<key> URL param for testing (will keep for dev convenience)
+
+- Refactored AppearanceControls to use TWO single-pill flip buttons:
+  * Theme pill: shows current state, sliding highlight, click flips Light↔Dark. Label "Card theme" with note "Only affects the tweet card, not the rest of the screen."
+  * Logo pill: shows current state, sliding highlight, click flips Current↔Classic (X↔Bird)
+  * Removed the third "Curve" preset button (now just theme + logo + curve slider)
+  * Sliding highlight animates between the two halves
+
+- Decoupled card theme from page chrome:
+  * Removed the useEffect in page.tsx that synced the `dark` class on <html> with state.appearance.theme
+  * Page chrome (header, sidebar, preview bg) now always uses light theme (bg-[#F3F4F6], bg-white)
+  * Card theme is applied locally inside PostCard via inline styles only
+  * Verified: when card is dark, page chrome stays light
+
+- Completely rewrote PostCard hierarchy to match the reference image:
+  * HEADER: Avatar (left) + (Display Name + verified badge on top row, @username below) — NO timestamp in header
+  * LOGO: top-right, vertically aligned with the display-name row (top: cardPadding + 12)
+  * BODY: tweet text below the author row
+  * QUOTED TWEET (recursive): inline avatar + name + verified + @username + date all on ONE row, then body, then media inside the nested card
+  * FOOTER (only on main tweet): left side = Comment/Repost/Like icons + counts; right side = "11:07 PM · Aug 27, 2026 · 3.6K Views"
+  * Removed redundant timestamp from header (now only in footer)
+
+- Created new twitter-icons.tsx with Twitter's actual SVG paths:
+  * Comment (speech bubble outline)
+  * Repost (two arrows)
+  * Like (filled heart)
+  * Bookmark
+  * Views (bar chart)
+  * Each renders icon + count inline
+
+- Thread auto-ON:
+  * Updated loadPostIntoEditor in store: when post.threadPosts.length > 0, auto-set thread.mode = "full-thread"
+  * Also auto-enable showQuotedPost when post.quotedPost is present
+  * Verified: loading Self-thread fixture shows all 3 posts + Full thread auto-selected
+
+- Preview stage fit-to-screen:
+  * Stage uses overflow: hidden — NEVER causes page scroll
+  * ResizeObserver measures the card's natural rendered height
+  * fitScale = min(availW/naturalW, availH/naturalH, 1.5) — fits both dimensions, caps at 1.5x to avoid absurd zoom on small cards
+  * finalScale = fitScale * userZoom
+  * Card is positioned absolutely (top: 50%, left: 50%) so it doesn't push stage height
+  * Default userZoom = 1 (fit-to-screen)
+  * Zoom controls (— 100% +) multiply the fit-scale
+
+- Quote tweet with media verified:
+  * Loaded Quote+media fixture via ?fixture=Quote%20%2B%20media
+  * Vision confirmed: Tweet A shows full hierarchy (avatar/name/@username/body/footer), Tweet B nested card has inline avatar+name+verified+@username+date+body+image
+  * Card theme dark, page chrome light (decoupled)
+
+- Lint clean (0 errors, 0 warnings)
+
+Stage Summary:
+- All 7 user requirements met:
+  1. ✅ Removed demo fixtures from sidebar
+  2. ✅ Tweet A hierarchy: avatar + name (top) + @username (below) + footer at bottom with metrics+date+views
+  3. ✅ Quoted Tweet B: inline avatar+name+@username+date+body+media, recursive rendering
+  4. ✅ Thread inclusion auto-ON when thread detected
+  5. ✅ Preview fits screen, no page scroll, auto-zoom
+  6. ✅ Single-pill flip buttons for theme (card-only) and logo
+  7. ✅ Original Twitter SVG icons for comment/repost/like/views
+- Card theme fully decoupled from page chrome
+- Logo aligned horizontally with display-name row (not floating above)
+- Lint clean, dev server compiles without errors, verified via Agent Browser

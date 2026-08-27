@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import Image from "next/image";
 import { Download, Copy, Sparkles, RotateCcw } from "lucide-react";
 import { useEditorStore } from "@/store/editor-store";
-import { FIXTURE_POST } from "@/lib/fixtures";
+import { FIXTURE_POST, ALL_FIXTURES } from "@/lib/fixtures";
 import { resolveRatio } from "@/config/ratios";
 import { Button } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/sonner";
@@ -51,13 +51,20 @@ export default function Home() {
     }
   }, [mounted, state.post, state.content.text, loadPostIntoEditor]);
 
-  // Apply dark class.
+  // Dev-only: load a fixture via ?fixture=<key> URL param (for testing).
   useEffect(() => {
     if (!mounted) return;
-    const root = document.documentElement;
-    if (state.appearance.theme === "dark") root.classList.add("dark");
-    else root.classList.remove("dark");
-  }, [mounted, state.appearance.theme]);
+    const params = new URLSearchParams(window.location.search);
+    const key = params.get("fixture");
+    if (key && ALL_FIXTURES[key]) {
+      loadPostIntoEditor(ALL_FIXTURES[key]);
+    }
+  }, [mounted, loadPostIntoEditor]);
+
+  // NOTE: The card theme is decoupled from the page chrome theme.
+  // The page chrome (header, sidebar, preview bg) stays on its current
+  // light theme regardless of the card's appearance.theme setting.
+  // The card's theme is applied locally inside PostCard via inline styles.
 
   const onExport = async () => {
     const cardEl = document.querySelector<HTMLElement>("[data-tweetsnap-card]");
@@ -141,9 +148,9 @@ export default function Home() {
         : "Download video";
 
   return (
-    <div className="h-screen flex flex-col bg-[#F3F4F6] dark:bg-[#0B0B0C] overflow-hidden">
+    <div className="h-screen flex flex-col bg-[#F3F4F6] overflow-hidden">
       {/* Header — fixed top */}
-      <header className="h-14 border-b border-border bg-white dark:bg-[#15161A] flex-shrink-0 flex items-center justify-between px-4 sm:px-6">
+      <header className="h-14 border-b border-border bg-white flex-shrink-0 flex items-center justify-between px-4 sm:px-6">
         {/* Left: brand */}
         <div className="flex items-center gap-3 min-w-0">
           <Image
@@ -200,14 +207,14 @@ export default function Home() {
       {/* Main — two-column, no page scroll */}
       <main className="flex-1 grid grid-cols-1 lg:grid-cols-[1fr_380px] overflow-hidden">
         {/* Preview area */}
-        <section className="relative bg-[#F3F4F6] dark:bg-[#0B0B0C] overflow-hidden">
+        <section className="relative bg-[#F3F4F6] overflow-hidden">
           <PreviewStage state={state} />
         </section>
 
         {/* Control panel — scrolls internally */}
         <aside
           aria-label="Editor controls"
-          className="bg-white dark:bg-[#15161A] border-l border-border overflow-y-auto"
+          className="bg-white border-l border-border overflow-y-auto"
           style={{ scrollbarWidth: "thin" }}
         >
           <div className="p-5 space-y-5">

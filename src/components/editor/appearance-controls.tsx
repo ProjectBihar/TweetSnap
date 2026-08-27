@@ -2,25 +2,23 @@
 
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
-import { Sun, Moon, Twitter } from "lucide-react";
+import { Sun, Moon, Twitter, X } from "lucide-react";
 import { useEditorStore } from "@/store/editor-store";
 import { CORNER_RADIUS_RANGE } from "@/config/themes";
 import { cn } from "@/lib/utils";
-import type { ThemeMode, LogoStyle } from "@/models/editor";
 
 /**
- * Appearance — three mutually-exclusive presets matching the reference app:
+ * Appearance — two single-pill flip buttons + a corner-curve slider.
  *
- *   1. Light mode   → light theme + modern X close button
- *   2. Curve        → dark theme + modern X close button
- *   3. Classic bird → light theme + classic Twitter bird logo as the close
- *                     button (instead of the X mark)
+ * 1. Theme flip pill: shows the CURRENT state ("☀ Light" / "🌙 Dark"),
+ *    clicking flips it. Affects ONLY the tweet card — the page chrome
+ *    (header, sidebar, preview background) stays on its current theme.
  *
- * Clicking any of the three buttons sets BOTH the theme and logo style
- * atomically, so they always feel like a single preset (not two orthogonal
- * toggles). The user can still pick a different combo if they want by
- * clicking multiple — the last click wins, and Corner curve slider is
- * always available as an independent control below.
+ * 2. Logo flip pill: shows the CURRENT state ("𝕏 Current" / "🐦 Classic"),
+ *    clicking flips the close-button logo on the tweet card.
+ *
+ * The pill displays both states stacked horizontally with a sliding highlight;
+ * clicking anywhere on the pill flips to the opposite state.
  */
 export function AppearanceControls() {
   const appearance = useEditorStore((s) => s.state.appearance);
@@ -28,76 +26,98 @@ export function AppearanceControls() {
   const setLogoStyle = useEditorStore((s) => s.setLogoStyle);
   const setCurve = useEditorStore((s) => s.setCurve);
 
-  // Compute which preset is currently active based on (theme, logoStyle) combo.
-  const activePreset: "light" | "curve" | "bird" =
-    appearance.logoStyle === "classic"
-      ? "bird"
-      : appearance.theme === "dark"
-        ? "curve"
-        : "light";
-
-  const setPreset = (preset: "light" | "curve" | "bird") => {
-    const themeMap: Record<typeof preset, ThemeMode> = {
-      light: "light",
-      curve: "dark",
-      bird: "light",
-    };
-    const logoMap: Record<typeof preset, LogoStyle> = {
-      light: "current",
-      curve: "current",
-      bird: "classic",
-    };
-    setTheme(themeMap[preset]);
-    setLogoStyle(logoMap[preset]);
-  };
+  const isDark = appearance.theme === "dark";
+  const isClassic = appearance.logoStyle === "classic";
 
   return (
     <section className="space-y-3" aria-label="Appearance">
       <h2 className="text-sm font-semibold text-foreground">Appearance</h2>
 
-      <div className="grid grid-cols-3 gap-1.5">
+      {/* Theme flip pill — affects only the card, not the page chrome */}
+      <div className="space-y-1.5">
+        <Label className="text-xs text-muted-foreground">Card theme</Label>
         <button
           type="button"
-          onClick={() => setPreset("light")}
-          aria-pressed={activePreset === "light"}
+          onClick={() => setTheme(isDark ? "light" : "dark")}
+          aria-label={`Card theme: ${isDark ? "Dark" : "Light"} (click to flip)`}
+          aria-pressed={isDark}
           className={cn(
-            "h-9 rounded-md text-xs font-medium border flex items-center justify-center gap-1.5 transition-colors",
-            activePreset === "light"
-              ? "bg-foreground text-background border-foreground"
-              : "bg-background text-foreground/70 border-border hover:bg-muted"
+            "relative w-full h-9 rounded-md border flex items-center text-xs font-medium overflow-hidden transition-colors",
+            "bg-background border-border"
           )}
         >
-          <Sun size={14} /> Light
+          {/* Sliding highlight */}
+          <div
+            className={cn(
+              "absolute inset-y-0.5 w-[calc(50%-2px)] rounded-[5px] bg-foreground transition-transform duration-200 ease-out",
+              isDark ? "translate-x-[calc(100%+4px)]" : "translate-x-0.5"
+            )}
+          />
+          {/* Light label */}
+          <span
+            className={cn(
+              "relative z-10 flex-1 flex items-center justify-center gap-1.5 transition-colors",
+              !isDark ? "text-background" : "text-foreground/70"
+            )}
+          >
+            <Sun size={13} /> Light
+          </span>
+          {/* Dark label */}
+          <span
+            className={cn(
+              "relative z-10 flex-1 flex items-center justify-center gap-1.5 transition-colors",
+              isDark ? "text-background" : "text-foreground/70"
+            )}
+          >
+            <Moon size={13} /> Dark
+          </span>
         </button>
+        <p className="text-[11px] text-muted-foreground">
+          Only affects the tweet card, not the rest of the screen.
+        </p>
+      </div>
+
+      {/* Logo flip pill */}
+      <div className="space-y-1.5">
+        <Label className="text-xs text-muted-foreground">Logo</Label>
         <button
           type="button"
-          onClick={() => setPreset("curve")}
-          aria-pressed={activePreset === "curve"}
+          onClick={() => setLogoStyle(isClassic ? "current" : "classic")}
+          aria-label={`Logo: ${isClassic ? "Classic bird" : "Current X"} (click to flip)`}
+          aria-pressed={isClassic}
           className={cn(
-            "h-9 rounded-md text-xs font-medium border flex items-center justify-center gap-1.5 transition-colors",
-            activePreset === "curve"
-              ? "bg-foreground text-background border-foreground"
-              : "bg-background text-foreground/70 border-border hover:bg-muted"
+            "relative w-full h-9 rounded-md border flex items-center text-xs font-medium overflow-hidden transition-colors",
+            "bg-background border-border"
           )}
         >
-          <Moon size={14} /> Dark
-        </button>
-        <button
-          type="button"
-          onClick={() => setPreset("bird")}
-          aria-pressed={activePreset === "bird"}
-          title="Use classic Twitter bird logo"
-          className={cn(
-            "h-9 rounded-md text-xs font-medium border flex items-center justify-center transition-colors",
-            activePreset === "bird"
-              ? "bg-foreground text-background border-foreground"
-              : "bg-background text-foreground/70 border-border hover:bg-muted"
-          )}
-        >
-          <Twitter size={16} />
+          <div
+            className={cn(
+              "absolute inset-y-0.5 w-[calc(50%-2px)] rounded-[5px] bg-foreground transition-transform duration-200 ease-out",
+              isClassic ? "translate-x-[calc(100%+4px)]" : "translate-x-0.5"
+            )}
+          />
+          {/* X (Current) */}
+          <span
+            className={cn(
+              "relative z-10 flex-1 flex items-center justify-center gap-1.5 transition-colors",
+              !isClassic ? "text-background" : "text-foreground/70"
+            )}
+          >
+            <X size={13} /> Current
+          </span>
+          {/* Bird (Classic) */}
+          <span
+            className={cn(
+              "relative z-10 flex-1 flex items-center justify-center gap-1.5 transition-colors",
+              isClassic ? "text-background" : "text-foreground/70"
+            )}
+          >
+            <Twitter size={14} /> Classic
+          </span>
         </button>
       </div>
 
+      {/* Corner curve slider (unchanged) */}
       <div className="space-y-1.5">
         <div className="flex items-center justify-between">
           <Label htmlFor="curve-slider" className="text-xs text-muted-foreground">Corner curve</Label>
