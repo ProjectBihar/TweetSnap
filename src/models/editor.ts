@@ -88,8 +88,8 @@ export const DEFAULT_EDITOR_STATE: EditorState = {
     curve: 24,
     logoStyle: "current",
     style: "standard",
-    textSize: 28,
-    padding: 48,
+    textSize: 24,
+    padding: 100,
   },
   thread: {
     mode: "this-post",

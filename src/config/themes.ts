@@ -37,5 +37,6 @@ export const THEME_TOKENS: Record<ThemeMode, ThemeTokens> = {
 };
 
 export const CORNER_RADIUS_RANGE = { min: 0, max: 48, step: 1 } as const;
-export const TEXT_SIZE_RANGE = { min: 14, max: 28, step: 1 } as const;
-export const PADDING_RANGE = { min: 16, max: 64, step: 2 } as const;
+export const TEXT_SIZE_RANGE = { min: 12, max: 44, step: 1 } as const;
+export const PADDING_RANGE = { min: 50, max: 200, step: 2 } as const;
+export const DEFAULT_PADDING = 100;

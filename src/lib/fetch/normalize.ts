@@ -13,6 +13,23 @@ import { formatTimeLabel, formatDateLabel } from "@/lib/sanitize";
 
 type AnyRecord = Record<string, any>;
 
+/**
+ * Resolve the verified variant from the raw author object.
+ * Returns "blue" (default), "gold" (business), or "gray" (government).
+ *
+ * The syndication endpoint exposes this via:
+ *   - user.verified_type === "Business"  → gold
+ *   - user.verified_type === "Government" → gray
+ *   - user.is_blue_verified === true     → blue
+ *   - user.verified === true (legacy)    → blue
+ */
+function resolveVerifiedVariant(user: AnyRecord): "blue" | "gold" | "gray" | undefined {
+  if (user.verified_type === "Business") return "gold";
+  if (user.verified_type === "Government") return "gray";
+  if (user.is_blue_verified || user.verified) return "blue";
+  return undefined;
+}
+
 export function normalizeSyndication(raw: unknown): PostModel | null {
   if (!raw || typeof raw !== "object") return null;
   const d = raw as AnyRecord;
@@ -31,11 +48,14 @@ export function normalizeSyndication(raw: unknown): PostModel | null {
     quotedPost = normalizeQuoted(d.quoted_tweet);
   }
 
-  // Thread detection — syndication returns `conversation_count` for self-threads
-  // (tweets where the author replies to themselves). If conversation_count > 1
-  // AND reply_count is 0, it's likely a thread starter.
-  const isThread = false; // set by caller after thread walking
-  const threadPosts: PostModel[] = []; // set by caller after thread walking
+  // Extract in-reply-to username from entities (mentions) if available,
+  // matching the in_reply_to_status_id_str.
+  let inReplyToUsername: string | undefined;
+  if (d.in_reply_to_status_id_str) {
+    const mentions = d.entities?.mentions || [];
+    const firstMention = mentions.find((m: AnyRecord) => m.id_str === d.in_reply_to_user_id_str);
+    inReplyToUsername = firstMention?.screen_name;
+  }
 
   return {
     id: d.id_str || String(d.id || ""),
@@ -47,20 +67,96 @@ export function normalizeSyndication(raw: unknown): PostModel | null {
       avatarUrl: user.profile_image_url_https
         ? user.profile_image_url_https.replace(/_normal\./, "_400x400.")
         : undefined,
-      verified: user.is_blue_verified || user.verified || false,
+      verified: !!(user.is_blue_verified || user.verified || user.verified_type),
+      verifiedVariant: resolveVerifiedVariant(user),
     },
     metrics: {
       replies: typeof d.reply_count === "number" ? d.reply_count : undefined,
       reposts: typeof d.retweet_count === "number" ? d.retweet_count : undefined,
       likes: typeof d.favorite_count === "number" ? d.favorite_count : undefined,
       views: d.view_count ? Number(d.view_count) : undefined,
+      bookmarks: typeof d.bookmark_count === "number" ? d.bookmark_count : undefined,
+      quotes: typeof d.quote_count === "number" ? d.quote_count : undefined,
     },
     createdAt,
     media,
+    entities: extractEntities(d),
     inReplyToId: d.in_reply_to_status_id_str || undefined,
+    inReplyToUsername,
     quotedPost,
-    isThread,
-    threadPosts,
+    card: extractCard(d),
+    isThread: false,
+    threadPosts: [],
+    lang: d.lang,
+    source: d.source,
+  };
+}
+
+/**
+ * Extract rich-text entities from the syndication response. Used by the
+ * renderer to color mentions/hashtags/URLs appropriately.
+ *
+ * Note: the TweetText component already does its own regex-based parsing
+ * as a fallback, so this is supplementary. If `entities` is missing or
+ * sparse, the renderer still works correctly.
+ */
+function extractEntities(d: AnyRecord): any[] | undefined {
+  const e = d.entities;
+  if (!e) return undefined;
+  const out: any[] = [];
+  for (const url of e.urls || []) {
+    out.push({
+      type: "url",
+      text: url.url,
+      url: url.expanded_url || url.url,
+    });
+  }
+  for (const m of e.mentions || []) {
+    out.push({
+      type: "mention",
+      text: `@${m.screen_name}`,
+      url: `https://x.com/${m.screen_name}`,
+    });
+  }
+  for (const h of e.hashtags || []) {
+    out.push({
+      type: "hashtag",
+      text: `#${h.text}`,
+      url: `https://x.com/hashtag/${h.text}`,
+    });
+  }
+  for (const c of e.symbols || []) {
+    out.push({
+      type: "cashtag",
+      text: `$${c.text}`,
+      url: `https://x.com/search?q=%24${c.text}`,
+    });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+/**
+ * Extract link card preview (unfurl) from the syndication response.
+ * Twitter exposes this under `card` for tweets that share article links.
+ */
+function extractCard(d: AnyRecord): PostModel["card"] | undefined {
+  const card = d.card;
+  if (!card || typeof card !== "object") return undefined;
+  // The card structure varies; we attempt to extract the common fields.
+  const bindingValues = card.binding_values || {};
+  const title = bindingValues.title?.string_value || bindingValues.title;
+  const description = bindingValues.description?.string_value || bindingValues.description;
+  const imageUrl = bindingValues.thumbnail_image_large?.image_value?.url
+    || bindingValues.thumbnail_image?.image_value?.url;
+  const siteName = bindingValues.vanity_url?.string_value || bindingValues.vanity_url;
+  const url = card.url || bindingValues.card_url?.string_value;
+  if (!title && !description && !imageUrl) return undefined;
+  return {
+    url: url || "",
+    title: title || "",
+    description,
+    imageUrl,
+    siteName,
   };
 }
 
@@ -110,18 +206,25 @@ function normalizeQuoted(t: AnyRecord): PostModel {
       avatarUrl: user.profile_image_url_https
         ? user.profile_image_url_https.replace(/_normal\./, "_400x400.")
         : undefined,
-      verified: user.is_blue_verified || user.verified || false,
+      verified: !!(user.is_blue_verified || user.verified || user.verified_type),
+      verifiedVariant: resolveVerifiedVariant(user),
     },
     metrics: {
       replies: typeof t.reply_count === "number" ? t.reply_count : undefined,
       reposts: typeof t.retweet_count === "number" ? t.retweet_count : undefined,
       likes: typeof t.favorite_count === "number" ? t.favorite_count : undefined,
-      views: t.conversation_count || undefined,
+      views: t.view_count ? Number(t.view_count) : (t.conversation_count || undefined),
+      bookmarks: typeof t.bookmark_count === "number" ? t.bookmark_count : undefined,
     },
     createdAt: t.created_at ? new Date(t.created_at).toISOString() : new Date().toISOString(),
     media,
+    entities: extractEntities(t),
+    quotedPost: t.quoted_tweet ? normalizeQuoted(t.quoted_tweet) : undefined,
+    card: extractCard(t),
     isThread: false,
     threadPosts: [],
+    lang: t.lang,
+    source: t.source,
   };
 }
 

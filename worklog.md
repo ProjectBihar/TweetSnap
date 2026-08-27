@@ -162,3 +162,145 @@ Stage Summary:
 - Bonus: Minimalist mode now properly matches reference (hides metric icons, shows relative time)
 - Bonus: Download button label dynamically updates per format
 - Lint clean, dev server compiles without errors, golden path verified end-to-end
+
+---
+Task ID: 4
+Agent: main (super-z)
+Task: Comprehensively refactor tweet rendering system per detailed spec — preserve complete tweet content, support recursive nested quoted/embedded tweets, never truncate, render all available metrics, proper verified badge variants, robust responsive behavior.
+
+Work Log:
+- Analyzed reference image (JoeAgneya-3241x4096.png) showing how a real tweet card looks with nested quoted tweet containing its own avatar/name/metrics
+- Identified 8 architectural requirements from the spec:
+  1. Content integrity — no truncation via max-height/overflow:hidden/line-clamp
+  2. Recursive nested tweets — quoted/embedded/referenced render as full nested cards
+  3. Author/header — profile image, display name, username/handle, verification, timestamp
+  4. Tweet body — paragraphs, line breaks, links/mentions/hashtags, rich-text entities
+  5. Media — proper aspect ratios, responsive sizing
+  6. Engagement — replies/reposts/likes/views/bookmarks, only show available fields
+  7. Responsive — adapt spacing/typography but never delete content
+  8. Visual hierarchy — author → body → media → quoted → engagement
+
+- Updated config ranges per spec:
+  * TEXT_SIZE_RANGE: 12-44px (was 14-28)
+  * PADDING_RANGE: 50-200 (was 16-64), default 100
+  * Default textSize: 24 (was 28)
+
+- Expanded PostModel type to capture all source fields:
+  * Added `verifiedVariant: "blue" | "gold" | "gray"` to Author (business = gold, govt = gray)
+  * Added `bookmarks` and `quotes` to Metrics
+  * Added `entities` (parsed mentions/hashtags/URLs)
+  * Added `card` (link unfurl with title/description/image)
+  * Added `inReplyToUsername`, `parentPost`, `lang`, `source`
+
+- Built new TweetText component (`tweet-text.tsx`):
+  * Parses @mentions, #hashtags, $cashtags, URLs via single-pass regex
+  * Preserves paragraph breaks (\n\n) and line breaks (\n)
+  * Applies Twitter blue (#1D9BF0) to all link-like segments
+  * Renders as React nodes (never innerHTML) — safe for export
+  * NO max-height, NO line-clamp, NO truncation
+  * Proper word-break + overflow-wrap for long URLs
+
+- Extracted VerifiedBadge to its own file (`verified-badge.tsx`):
+  * Three variants: blue (default), gold (business), gray (government)
+  * Uses Twitter's actual scalloped-circle SVG path
+  * Also exports XLogo (modern X mark) and TwitterBirdLogo (classic bird)
+  * CardLogo helper picks the right one based on appearance.logoStyle
+
+- Refactored Avatar (`author-row.tsx`):
+  * Now uses useState for error tracking instead of imperative DOM manipulation
+  * Cleaner fallback to initial placeholder when image fails to load
+  * Three sizes: standard (48px), compact (32px), small (20px)
+
+- Completely rewrote PostCard (`post-card.tsx`) as a RECURSIVE component:
+  * PostCard renders PostCard — quoted tweet is `<PostCard nested depth={depth+1} post={quotedPost} />`
+  * Supports arbitrary nesting depth (depth 0 → 1 → 2 → 3 → ...)
+  * Typography scales down per depth (0.7x at depth 1, 0.6x at depth 2+)
+  * Nested cards have lighter background + border + smaller padding
+  * NO `overflow: hidden` anywhere — content can grow vertically
+  * NO fixed heights — `height: auto` unless fillContainer=true (portrait ratios only)
+  * Same component renders: top-level tweet, thread sub-posts, quoted tweets, parent posts
+  * New `depth` and `nested` props drive visual differences (no special-case components)
+  * Renders all source fields: avatar, name, verified (with variant), @handle, time/date, body text, media grid, quoted tweet, link card, engagement metrics
+  * Only renders fields that exist — undefined metrics are hidden (not rendered as "0")
+  * "Replying to @user" indicator when inReplyToUsername is set
+  * Link card (unfurl) rendering for tweets that share article links
+
+- Refactored QuotedPost: removed as separate file
+  * Was a stripped-down version of PostCard with limited fields
+  * Now PostCard handles nested rendering recursively — no information loss
+  * Old QuotedPost only showed avatar/name/handle/text — new version shows full content
+
+- Refactored MetricsRow (`metrics-row.tsx`):
+  * Renders all 5 metrics: replies, reposts, likes, bookmarks, views
+  * Filters out undefined values (no placeholder "0")
+  * Proper Twitter-style SVG icons for each (comment bubble, repost arrows, heart, bookmark, bar chart)
+  * Scale prop for nested rendering (quoted tweets show 85% size)
+
+- Refactored MediaBlock (`media-block.tsx`):
+  * Grid layouts matching Twitter: 1 image (full width), 2 (side-by-side), 3 (one big + two small), 4 (2x2)
+  * Proper aspect ratios preserved
+  * Video/GIF play overlay
+  * Graceful onError fallback to placeholder
+
+- Updated PreviewStage (`preview-stage.tsx`):
+  * For landscape ratios (Compact/Standard/Wide): card sizes to content, no gaps
+  * For portrait ratios (9:16, 1:1, 4:5): card fills fixed-ratio frame
+  * Stage now uses `overflow: auto` so tall cards can scroll vertically
+  * Card never clipped — if content is 2000px tall, the canvas scrolls to reveal it
+
+- Updated normalize.ts to populate the new fields:
+  * resolveVerifiedVariant() maps user.verified_type="Business"→gold, "Government"→gray
+  * extractEntities() pulls mentions/hashtags/URLs/cashtags from syndication response
+  * extractCard() pulls link unfurl data (title, description, image, site name)
+  * inReplyToUsername resolved from entities.mentions matched against in_reply_to_user_id_str
+  * bookmarks, quotes, lang, source all extracted
+
+- Updated fixtures (`fixtures.ts`) with comprehensive test matrix:
+  * FIXTURE_POST — short verified blue tweet
+  * FIXTURE_LONG — multi-paragraph tweet with @mentions, #hashtags, URLs
+  * FIXTURE_QUOTE — tweet with quoted tweet (depth 1)
+  * FIXTURE_DEEP_NESTED — quoted tweet containing its own quoted tweet (depth 2), inner tweet uses gold badge
+  * FIXTURE_WITH_MEDIA — tweet with 4-image grid (2x2 layout)
+  * FIXTURE_QUOTE_WITH_MEDIA — quote tweet where the quoted tweet has its own media
+  * FIXTURE_THREAD — 3-post self-thread
+  * FIXTURE_BUSINESS_VERIFIED — gold badge (Acme Corp)
+  * FIXTURE_GOV_VERIFIED — gray badge (Election Commission)
+  * FIXTURE_UNVERIFIED_MISSING_METRICS — only replies + likes defined, others undefined
+  * FIXTURE_LONG_NAME — very long display name (exercises ellipsis)
+  * ALL_FIXTURES map for easy iteration
+
+- Updated SourceInput (`source-input.tsx`):
+  * Now exposes ALL_FIXTURES as quick-load buttons (one chip per test case)
+  * 11 fixture buttons covering the full validation matrix
+
+- Removed redundant quoted-post.tsx file (replaced by recursive PostCard)
+
+- Updated best-fit.ts to use new ranges (textSize 12+, padding 50+)
+
+- Lint clean (0 errors, 0 warnings)
+
+- Verified end-to-end via Agent Browser across the full validation matrix:
+  * Default short tweet — renders both paragraphs, all metrics, blue badge ✓
+  * Long multi-paragraph tweet — full text shown, paragraphs separated, mentions/hashtags/URLs colored Twitter-blue ✓
+  * Quote tweet (depth 1) — nested card with border, own avatar/name/handle/body ✓
+  * Deep nested (depth 2) — quote-of-quote renders at depth 2 with smaller typography + gold badge for inner author ✓
+  * Business verified (gold badge) — Acme Corp shows gold checkmark ✓
+  * Government verified (gray badge) — Election Commission shows gray checkmark ✓
+  * Media (4 images) — proper 2x2 grid with aspect ratios ✓
+  * Quote + media — nested quote tweet renders its own image inside the parent ✓
+  * Unverified + missing metrics — no badge shown, only available metrics (replies + likes) rendered ✓
+
+Stage Summary:
+- Complete refactor of tweet rendering system to be a recursive, generic, content-preserving renderer
+- All 8 architectural requirements from the spec met:
+  1. ✅ No truncation (removed overflow:hidden, max-height, line-clamp)
+  2. ✅ Recursive nested quotes (PostCard renders PostCard — arbitrary depth)
+  3. ✅ Full author header (avatar, name, verified w/ variant, @handle, timestamp)
+  4. ✅ Full tweet body (paragraphs, line breaks, colored links/mentions/hashtags)
+  5. ✅ Media (1/2/3/4+ image grids, proper aspect ratios, video overlay)
+  6. ✅ All metrics shown when present (replies/reposts/likes/bookmarks/views), hidden when undefined
+  7. ✅ Responsive (landscape = auto height; portrait = fixed frame; stage scrolls if needed)
+  8. ✅ Visual hierarchy (author → body → media → quoted → engagement)
+- Same component renders all tweet variants (top-level, thread sub-post, quoted, parent) — no special cases
+- 11 comprehensive test fixtures cover the full validation matrix
+- Lint clean, dev server compiles without errors

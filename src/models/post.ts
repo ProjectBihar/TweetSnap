@@ -4,16 +4,35 @@ import { z } from "zod";
  * Canonical domain model for any post the app handles.
  * Raw provider JSON (syndication / oEmbed) NEVER reaches the UI — it goes
  * through `normalize.ts` first to land in this shape.
+ *
+ * The model is deliberately complete: every field a tweet can have in the
+ * source data is represented here, so the renderer can display the full
+ * tweet without information loss. Optional fields default to undefined,
+ * and the renderer treats undefined as "do not render this field".
  */
+
 export const MediaItemSchema = z.object({
   type: z.enum(["image", "video", "gif"]),
   url: z.string().url(),
   width: z.number().optional(),
   height: z.number().optional(),
   alt: z.string().optional(),
+  /** For videos/gifs: thumbnail/poster URL. */
+  posterUrl: z.string().url().optional(),
+  /** Duration in seconds for video media. */
+  duration: z.number().optional(),
 });
 
 export type MediaItem = z.infer<typeof MediaItemSchema>;
+
+/**
+ * Verified variant — mirrors Twitter/X's actual verified badge system:
+ *   - "blue"   = standard verified individuals + Premium X subscribers
+ *   - "gold"   = business accounts
+ *   - "gray"   = government accounts
+ *   - undefined / false = not verified
+ */
+export type VerifiedVariant = "blue" | "gold" | "gray";
 
 export const AuthorSchema = z.object({
   id: z.string(),
@@ -21,6 +40,8 @@ export const AuthorSchema = z.object({
   username: z.string().min(1),
   avatarUrl: z.string().url().optional(),
   verified: z.boolean().optional(),
+  /** Verified variant — "blue" by default when verified === true. */
+  verifiedVariant: z.enum(["blue", "gold", "gray"]).optional(),
 });
 
 export type Author = z.infer<typeof AuthorSchema>;
@@ -30,9 +51,21 @@ export const MetricsSchema = z.object({
   reposts: z.number().optional(),
   likes: z.number().optional(),
   views: z.number().optional(),
+  bookmarks: z.number().optional(),
+  quotes: z.number().optional(), // quote tweets of this tweet
 });
 
 export type Metrics = z.infer<typeof MetricsSchema>;
+
+/**
+ * A rich-text entity extracted from tweet text (mentions, hashtags, URLs, etc).
+ * Used by the renderer to color links/mentions/hashtags appropriately.
+ */
+export type Entity = {
+  type: "url" | "mention" | "hashtag" | "cashtag" | "symbol";
+  text: string; // the substring of the tweet text
+  url?: string; // expanded URL for urls; profile URL for mentions
+};
 
 export const PostModelSchema: z.ZodType<PostModel> = z.lazy(() =>
   z.object({
@@ -42,10 +75,22 @@ export const PostModelSchema: z.ZodType<PostModel> = z.lazy(() =>
     metrics: MetricsSchema,
     createdAt: z.string(),
     media: z.array(MediaItemSchema),
+    /** Parsed rich-text entities (mentions/hashtags/URLs). Optional. */
+    entities: z.array(z.any()).optional(),
     inReplyToId: z.string().optional(),
+    inReplyToUsername: z.string().optional(),
+    /** Quoted / embedded tweet — recursively rendered. */
     quotedPost: PostModelSchema.optional(),
+    /** Card preview (link unfurls, like Twitter's article summaries). */
+    card: z.any().optional(),
+    /** Reply-to user info, if this tweet is a reply. */
+    parentPost: PostModelSchema.optional(),
     isThread: z.boolean(),
     threadPosts: z.array(PostModelSchema),
+    /** Language code (e.g. "en", "ja") — affects typography. */
+    lang: z.string().optional(),
+    /** Source client (e.g. "Twitter Web App"). */
+    source: z.string().optional(),
   })
 );
 
@@ -56,8 +101,23 @@ export type PostModel = {
   metrics: Metrics;
   createdAt: string; // ISO 8601
   media: MediaItem[];
+  entities?: Entity[];
   inReplyToId?: string;
+  inReplyToUsername?: string;
+  /** Quoted / embedded tweet — recursively rendered. */
   quotedPost?: PostModel;
+  /** Card preview (link unfurls). */
+  card?: {
+    url: string;
+    title: string;
+    description?: string;
+    imageUrl?: string;
+    siteName?: string;
+  };
+  /** Parent post, if this tweet is a reply (resolved by the fetch pipeline). */
+  parentPost?: PostModel;
   isThread: boolean;
   threadPosts: PostModel[];
+  lang?: string;
+  source?: string;
 };

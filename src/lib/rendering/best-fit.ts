@@ -91,6 +91,8 @@ export function computeBestFit(
  * Nudge textSize and padding down (within allowed ranges) until the content
  * fits inside the chosen ratio's height. Returns the recommended textSize /
  * padding, which the user can still override afterward.
+ *
+ * Updated for the new ranges: textSize 12-44, padding 50-200.
  */
 export function shrinkToFit(
   state: EditorState,
@@ -101,9 +103,9 @@ export function shrinkToFit(
   const ts = state.appearance.textSize;
   const p = state.appearance.padding;
 
-  // Try reducing textSize first (down to 16), then padding (down to 16).
-  for (let nts = ts; nts >= 16; nts -= 2) {
-    for (let np = p; np >= 16; np -= 4) {
+  // Try reducing textSize first (down to 12), then padding (down to 50).
+  for (let nts = ts; nts >= 12; nts -= 2) {
+    for (let np = p; np >= 50; np -= 10) {
       const test: EditorState = {
         ...state,
         appearance: { ...state.appearance, textSize: nts, padding: np },
@@ -114,5 +116,5 @@ export function shrinkToFit(
       }
     }
   }
-  return { textSize: 16, padding: 16 };
+  return { textSize: 12, padding: 50 };
 }

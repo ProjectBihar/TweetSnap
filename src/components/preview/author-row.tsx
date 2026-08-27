@@ -1,23 +1,36 @@
 "use client";
 
-import { memo } from "react";
+import { memo, useState } from "react";
 import type { Author } from "@/models/post";
-import { THEME_TOKENS } from "@/config/themes";
 
 type Props = {
-  author: Pick<Author, "name" | "username" | "avatarUrl" | "verified">;
+  author: Pick<Author, "name" | "username" | "avatarUrl" | "verified" | "verifiedVariant">;
   theme: "light" | "dark";
-  size?: "standard" | "compact";
+  size?: "standard" | "compact" | "small";
 };
 
+/**
+ * Avatar — circular profile image with graceful fallback to initial placeholder.
+ *
+ * Sizes (px diameter):
+ *   - standard: 48 (parent tweet)
+ *   - compact: 32 (quoted tweet, thread sub-posts)
+ *   - small:   20 (quoted tweet header in minimalist mode)
+ *
+ * Image onError → hide the img and show a colored circle with the author's
+ * first initial, so layout never collapses.
+ */
 function AvatarBase({ author, theme, size = "standard" }: Props) {
-  const tokens = THEME_TOKENS[theme];
-  const px = size === "compact" ? 32 : 48;
-  const fallbackInitial = (author.name || author.username || "?").charAt(0).toUpperCase();
-  const ring = theme === "dark" ? "#2F3336" : "#EFF3F4";
-  const placeholderBg = theme === "dark" ? "#1F2026" : "#CFD9DE";
+  const [errored, setErrored] = useState(false);
 
-  if (!author.avatarUrl) {
+  const px = size === "small" ? 20 : size === "compact" ? 32 : 48;
+  const fallbackInitial = (author.name || author.username || "?")
+    .charAt(0)
+    .toUpperCase();
+  const placeholderBg = theme === "dark" ? "#1F2026" : "#CFD9DE";
+  const textColor = theme === "dark" ? "#71767B" : "#536471";
+
+  if (!author.avatarUrl || errored) {
     return (
       <div
         aria-hidden
@@ -26,7 +39,7 @@ function AvatarBase({ author, theme, size = "standard" }: Props) {
           height: px,
           borderRadius: "9999px",
           background: placeholderBg,
-          color: theme === "dark" ? "#71767B" : "#536471",
+          color: textColor,
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
@@ -54,22 +67,16 @@ function AvatarBase({ author, theme, size = "standard" }: Props) {
     >
       <img
         src={author.avatarUrl}
-        alt={`${author.name}'s avatar`}
+        alt={`${author.name || author.username}'s avatar`}
         width={px}
         height={px}
-        onError={(e) => {
-          const target = e.currentTarget as HTMLImageElement;
-          target.style.display = "none";
-          const parent = target.parentElement;
-          if (parent && !parent.querySelector("[data-fallback]")) {
-            const div = document.createElement("div");
-            div.setAttribute("data-fallback", "1");
-            div.style.cssText = `position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:${px * 0.45}px;color:${tokens.textMuted};background:${placeholderBg};`;
-            div.textContent = fallbackInitial;
-            parent.appendChild(div);
-          }
+        onError={() => setErrored(true)}
+        style={{
+          width: "100%",
+          height: "100%",
+          objectFit: "cover",
+          display: "block",
         }}
-        style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
       />
     </div>
   );

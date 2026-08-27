@@ -20,9 +20,12 @@ type Props = {
  *   - For landscape ratios (Compact, Standard, Wide): the card sizes to its
  *     content (height: auto). The frame is the card + padding. No large gaps.
  *   - For portrait ratios (9:16, 1:1, 4:5): the card fills the fixed-ratio
- *     frame, with the timestamp+metrics row pinned to the bottom.
- *   - The export uses the same PostCard at full resolution via html-to-image
- *     (PNG), print stylesheet (PDF), or requestAnimationFrame capture (MP4).
+ *     frame.
+ *   - The card NEVER clips content. If the card is taller than the visible
+ *     stage, the canvas scrolls vertically to reveal the full content.
+ *
+ * The export uses the same PostCard at full resolution via html-to-image (PNG),
+ * print stylesheet (PDF), or requestAnimationFrame capture (MP4).
  */
 export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewStage(
   { state },
@@ -45,7 +48,7 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
     return () => ro.disconnect();
   }, []);
 
-  // Compute best fit when ratio is "best-fit" — derived from state, so useMemo.
+  // Compute best fit when ratio is "best-fit".
   const bestFit = useMemo(() => {
     if (state.output.ratio !== "best-fit") return null;
     return computeBestFit(state, stageSize.w || 1200, stageSize.h || 1200);
@@ -54,21 +57,21 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
   const ratioId: OutputRatioId = bestFit?.ratioId ?? state.output.ratio;
   const ratio = resolveRatio(ratioId);
 
-  // Portrait ratios enforce a fixed height (card fills frame).
-  // Landscape ratios let the card size to content.
+  // Portrait ratios enforce a fixed height; landscape lets the card grow.
   const isPortrait = ["9-16", "1-1", "4-5"].includes(ratioId);
   const fillContainer = isPortrait;
 
-  // For landscape ratios, the frame width is the ratio.width and the height
-  // is dynamic (determined by content). For portrait, both are fixed.
   const frameWidth = ratio.width;
-  const frameHeight = isPortrait ? ratio.height : ratio.width; // fallback for landscape
+  const frameHeight = isPortrait ? ratio.height : 0; // 0 = auto
 
-  // Compute scale so the card fits inside the stage.
+  // Compute scale so the card fits inside the stage (when fit-to-screen).
+  // For landscape, we only constrain by width — the card grows vertically.
   const padding = 48;
   const availW = Math.max(stageSize.w - padding * 2, 0);
   const availH = Math.max(stageSize.h - padding * 2, 0);
-  const baseScale = Math.min(availW / frameWidth, availH / frameHeight);
+  const baseScale = isPortrait
+    ? Math.min(availW / frameWidth, availH / frameHeight)
+    : availW / frameWidth;
   const scale = (baseScale || 0.0001) * zoom;
 
   const tokens = THEME_TOKENS[state.appearance.theme];
@@ -92,7 +95,7 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
         width: "100%",
         height: "100%",
         background: tokens.bg,
-        overflow: "hidden",
+        overflow: "auto", // allow vertical scroll for tall cards
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -116,8 +119,10 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
           position: "relative",
           width: frameWidth,
           height: isPortrait ? frameHeight : "auto",
+          minHeight: isPortrait ? frameHeight : "auto",
           transform: `scale(${scale || 0.0001})`,
           transformOrigin: "center center",
+          margin: "auto",
         }}
       >
         {showThread ? (
@@ -130,12 +135,16 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
       {/* Top-right: dimensions badge + fullscreen */}
       <div
         style={{
-          position: "absolute",
+          position: "sticky",
           top: 12,
           right: 12,
+          alignSelf: "flex-end",
+          marginLeft: "auto",
+          marginBottom: isPortrait ? 0 : -52,
           display: "flex",
           gap: 8,
           alignItems: "center",
+          pointerEvents: "auto",
         }}
       >
         <div
@@ -177,18 +186,19 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
       {/* Bottom-center: zoom controls */}
       <div
         style={{
-          position: "absolute",
+          position: "sticky",
           bottom: 16,
           left: "50%",
-          transform: "translateX(-50%)",
+          alignSelf: "center",
           background: state.appearance.theme === "dark" ? "rgba(255,255,255,0.06)" : "rgba(255,255,255,0.85)",
           backdropFilter: "blur(8px)",
           border: `1px solid ${tokens.cardBorder}`,
           borderRadius: 999,
-          padding: "4px 4px",
+          padding: "4px",
           display: "flex",
           alignItems: "center",
           gap: 4,
+          pointerEvents: "auto",
         }}
       >
         <button

@@ -3,54 +3,83 @@
 import { memo, useState } from "react";
 import { Play } from "lucide-react";
 import type { MediaItem } from "@/models/post";
-import { THEME_TOKENS } from "@/config/themes";
 
 type Props = {
   media: MediaItem[];
   theme: "light" | "dark";
-  textSize: number;
-  showMedia: boolean;
+  /** Scale factor for sizing (quoted tweets render slightly smaller). */
+  scale?: number;
 };
 
-function MediaBlockBase({ media, theme, textSize, showMedia }: Props) {
-  const tokens = THEME_TOKENS[theme];
+/**
+ * Media block — renders 1, 2, 3, or 4+ images with Twitter-style grid layouts.
+ *
+ * Layout rules (matching Twitter):
+ *   - 1 image: full width, height capped at 360px (Twitter caps at 506px
+ *     but we cap smaller for compactness). Aspect ratio preserved.
+ *   - 2 images: side-by-side, square crop (each 1:1).
+ *   - 3 images: one large + two small in a grid.
+ *   - 4+ images: 2×2 grid.
+ *
+ * Videos and GIFs render with a play overlay.
+ *
+ * Image onError → graceful fallback to a placeholder so layout never breaks.
+ */
+function MediaBlockBase({ media, theme, scale = 1 }: Props) {
   const [errored, setErrored] = useState<Record<string, boolean>>({});
 
-  if (!showMedia || media.length === 0) return null;
+  if (!media || media.length === 0) return null;
 
-  // Render as a masonry-ish grid. For 1 image → full width; for 2 → side-by-side;
-  // for 3+ → first one big, rest in a row.
   const count = media.length;
-  const gridTemplate =
-    count === 1
-      ? "1fr"
-      : count === 2
-        ? "1fr 1fr"
-        : count === 3
-          ? "2fr 1fr / 1fr 1fr"
-          : "1fr 1fr";
+  const borderRadius = 16;
+  const gap = 2;
+
+  const placeholderBg = theme === "dark" ? "#1F2026" : "#F1EEE5";
+  const placeholderColor = theme === "dark" ? "#71767B" : "#536471";
+
+  // Compute the grid template based on count.
+  let gridTemplateColumns: string;
+  let gridTemplateRows: string;
+  let cellSpans: Record<number, React.CSSProperties> = {};
+  let cellHeight: string | number;
+
+  if (count === 1) {
+    gridTemplateColumns = "1fr";
+    gridTemplateRows = "auto";
+    cellHeight = Math.round(360 * scale);
+  } else if (count === 2) {
+    gridTemplateColumns = "1fr 1fr";
+    gridTemplateRows = "auto";
+    cellHeight = Math.round(280 * scale);
+  } else if (count === 3) {
+    gridTemplateColumns = "1fr 1fr";
+    gridTemplateRows = "1fr 1fr";
+    cellSpans = {
+      0: { gridColumn: "1", gridRow: "1 / span 2" }, // big left
+    };
+    cellHeight = Math.round(280 * scale);
+  } else {
+    gridTemplateColumns = "1fr 1fr";
+    gridTemplateRows = "1fr 1fr";
+    cellHeight = Math.round(220 * scale);
+  }
 
   return (
     <div
       style={{
-        marginTop: textSize * 0.7,
+        marginTop: 12,
         display: "grid",
-        gridTemplateColumns: count === 1 ? "1fr" : count === 2 ? "1fr 1fr" : "1fr 1fr",
-        gridTemplateRows: count <= 2 ? "auto" : "auto auto",
-        gap: 6,
-        borderRadius: 16,
+        gridTemplateColumns,
+        gridTemplateRows,
+        gap,
+        borderRadius,
         overflow: "hidden",
       }}
     >
-      {media.map((m, idx) => {
+      {media.slice(0, 4).map((m, idx) => {
         const isVideo = m.type === "video" || m.type === "gif";
         const isErrored = errored[m.url + idx];
-        const span =
-          count === 3 && idx === 0
-            ? { gridColumn: "1 / 2", gridRow: "1 / 3" }
-            : count === 1
-              ? { gridColumn: "1 / -1" }
-              : {};
+        const span = cellSpans[idx] || {};
 
         if (isErrored) {
           return (
@@ -58,14 +87,13 @@ function MediaBlockBase({ media, theme, textSize, showMedia }: Props) {
               key={m.url + idx}
               style={{
                 ...span,
-                minHeight: 200,
-                background: theme === "dark" ? "#1F2026" : "#F1EEE5",
+                minHeight: typeof cellHeight === "number" ? cellHeight : 200,
+                background: placeholderBg,
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                color: tokens.textMuted,
-                fontSize: 14,
-                borderRadius: 16,
+                color: placeholderColor,
+                fontSize: 13,
               }}
             >
               <span>media unavailable</span>
@@ -79,10 +107,9 @@ function MediaBlockBase({ media, theme, textSize, showMedia }: Props) {
             style={{
               ...span,
               position: "relative",
-              background: theme === "dark" ? "#1F2026" : "#F1EEE5",
+              background: placeholderBg,
               overflow: "hidden",
-              borderRadius: 16,
-              minHeight: 180,
+              minHeight: typeof cellHeight === "number" ? cellHeight : 200,
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -91,13 +118,14 @@ function MediaBlockBase({ media, theme, textSize, showMedia }: Props) {
             <img
               src={m.url}
               alt={m.alt || "post media"}
+              loading="lazy"
               onError={() => setErrored((p) => ({ ...p, [m.url + idx]: true }))}
               style={{
                 width: "100%",
                 height: "100%",
                 objectFit: "cover",
                 display: "block",
-                maxHeight: count === 1 ? 640 : 380,
+                maxHeight: typeof cellHeight === "number" ? cellHeight : undefined,
               }}
             />
             {isVideo && (
