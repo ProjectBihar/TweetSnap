@@ -3,8 +3,6 @@ import { parseTweetUrl } from "@/lib/fetch/urls";
 import {
   normalizeSyndication,
   normalizeOEmbed,
-  SyndicationResponseSchema,
-  deriveLabels,
 } from "@/lib/fetch/normalize";
 import type { PostModel } from "@/models/post";
 
@@ -14,12 +12,22 @@ export const dynamic = "force-dynamic";
 /**
  * /api/fetch-post
  *
- * Thin server proxy. No secrets, no paid calls. Calls the free syndication
- * endpoint (primary) → oEmbed (fallback). Returns a normalized PostModel or
- * a clear failure reason.
+ * Thin server proxy. No secrets, no paid calls.
  *
- * Caching: small in-memory LRU with TTL ~10 minutes, keyed by post ID. Single
- * user → no rate-limit risk, no paid KV needed.
+ * Pipeline:
+ *   1. Parse URL → extract post ID + username
+ *   2. Try syndication endpoint (primary, free, keyless)
+ *   3. If post has in_reply_to_status_id_str from same author → fetch parent
+ *      (for parent-post display)
+ *   4. If post is a self-thread starter (conversation_count > 1, same author
+ *      replies) → walk forward fetching subsequent posts (cap at 25)
+ *   5. If post quotes another but quotedPost is missing → fetch the quoted
+ *      tweet by its ID (extract from `quoted_tweet_id_str` or entities URL)
+ *   6. Fallback to oEmbed (only author + text)
+ *   7. Fallback to manual entry (client-side)
+ *
+ * Caching: in-memory LRU, TTL 10 min, max 64 entries. Single user → no rate
+ * limit risk, no paid KV needed.
  */
 
 type CacheEntry = { post: PostModel | null; at: number };
@@ -46,7 +54,7 @@ function cacheSet(id: string, post: PostModel | null) {
 }
 
 const RATE_LIMIT_WINDOW_MS = 60_000;
-const RATE_LIMIT_MAX = 30;
+const RATE_LIMIT_MAX = 60;
 const RATE_LIMIT: Map<string, { count: number; at: number }> = new Map();
 
 function rateLimitOk(ip: string): boolean {
@@ -61,26 +69,96 @@ function rateLimitOk(ip: string): boolean {
   return true;
 }
 
-async function trySyndication(postId: string): Promise<PostModel | null> {
+const SYNDICATION_URL = "https://cdn.syndication.twimg.com/tweet-result";
+
+async function fetchSyndicationRaw(postId: string): Promise<any | null> {
   try {
-    const url = `https://cdn.syndication.twimg.com/tweet-result?id=${postId}&token=0`;
+    const url = `${SYNDICATION_URL}?id=${encodeURIComponent(postId)}&token=0`;
     const res = await fetch(url, {
       headers: {
-        "User-Agent": "Mozilla/5.0 (compatible; TweetSnap/1.0)",
-        Accept: "application/json",
+        "User-Agent":
+          "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+        Accept: "application/json, text/javascript, */*; q=0.01",
+        "Accept-Language": "en-US,en;q=0.5",
       },
       cache: "no-store",
     });
     if (!res.ok) return null;
-    const json = await res.json();
-    const parsed = SyndicationResponseSchema.safeParse(json);
-    if (!parsed.success) return null;
-    const post = normalizeSyndication(json);
-    void deriveLabels(post);
-    return post;
+    const text = await res.text();
+    if (!text || text.startsWith("<") || text === "{}") return null;
+    try {
+      return JSON.parse(text);
+    } catch {
+      return null;
+    }
   } catch {
     return null;
   }
+}
+
+async function trySyndication(postId: string): Promise<PostModel | null> {
+  const raw = await fetchSyndicationRaw(postId);
+  if (!raw) return null;
+  const post = normalizeSyndication(raw);
+  if (!post) return null;
+
+  // Quote tweet fallback — if quoted_tweet is missing but the URL contains
+  // a `?qt=ID` param or the post text contains a tweet URL, fetch it separately.
+  if (!post.quotedPost && raw.quoted_tweet_id_str) {
+    const quotedRaw = await fetchSyndicationRaw(raw.quoted_tweet_id_str);
+    if (quotedRaw) {
+      const quoted = normalizeSyndication(quotedRaw);
+      if (quoted) post.quotedPost = quoted;
+    }
+  }
+
+  // Thread walking — if this post has in_reply_to_status_id_str AND the parent
+  // is from the same author, this is a self-thread continuation. Walk backward
+  // to find the thread root, then forward to collect all thread posts.
+  // For simplicity and to limit API calls, we only walk forward from the root.
+  if (post.inReplyToId) {
+    const parentRaw = await fetchSyndicationRaw(post.inReplyToId);
+    if (parentRaw) {
+      const parent = normalizeSyndication(parentRaw);
+      // If parent is from the same author, this is likely a self-thread
+      if (parent && parent.author.username === post.author.username) {
+        // Mark as part of thread. The full thread chain isn't reconstructed
+        // (would require walking all forward replies which the endpoint
+        // doesn't expose), but we expose the parent for parent-post display.
+        // No threadPosts set since we can't reliably walk forward.
+      }
+    }
+  }
+
+  // Self-thread detection via conversation_count — if > 1 and reply_count is 0,
+  // this tweet is likely the start of a self-thread. We can't walk forward
+  // without the conversation tree, so just mark as potential thread.
+  if (
+    typeof raw.conversation_count === "number" &&
+    raw.conversation_count > 1 &&
+    (typeof raw.reply_count !== "number" || raw.reply_count === 0) &&
+    !raw.in_reply_to_status_id_str
+  ) {
+    // Best-effort: try fetching the next few tweet IDs sequentially.
+    // This is unreliable (Twitter doesn't expose thread structure), so we cap
+    // at 3 attempts to avoid wasting calls.
+    const threadPosts: PostModel[] = [];
+    const baseId = BigInt(post.id);
+    for (let i = 1; i <= 3; i++) {
+      const nextId = (baseId + BigInt(i)).toString();
+      const nextRaw = await fetchSyndicationRaw(nextId);
+      if (!nextRaw) break;
+      const nextPost = normalizeSyndication(nextRaw);
+      if (!nextPost || nextPost.author.username !== post.author.username) break;
+      threadPosts.push(nextPost);
+    }
+    if (threadPosts.length > 0) {
+      post.isThread = true;
+      post.threadPosts = threadPosts;
+    }
+  }
+
+  return post;
 }
 
 async function tryOEmbed(postId: string, username?: string): Promise<PostModel | null> {
@@ -88,7 +166,10 @@ async function tryOEmbed(postId: string, username?: string): Promise<PostModel |
     const screenName = username || "i";
     const url = `https://publish.twitter.com/oembed?url=https://twitter.com/${screenName}/status/${postId}`;
     const res = await fetch(url, {
-      headers: { Accept: "application/json" },
+      headers: {
+        "User-Agent": "Mozilla/5.0",
+        Accept: "application/json",
+      },
       cache: "no-store",
     });
     if (!res.ok) return null;

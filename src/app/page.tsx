@@ -134,6 +134,12 @@ export default function Home() {
 
   const ratio = resolveRatio(state.output.ratio);
 
+  // Format-aware button label, matching the reference app.
+  const downloadLabel =
+    state.output.format === "png" ? "Download image"
+      : state.output.format === "pdf" ? "Download PDF"
+        : "Download video";
+
   return (
     <div className="h-screen flex flex-col bg-[#F3F4F6] dark:bg-[#0B0B0C] overflow-hidden">
       {/* Header — fixed top */}
@@ -181,7 +187,7 @@ export default function Home() {
             ) : (
               <>
                 <Download size={14} className="mr-1.5" />
-                Download
+                {downloadLabel}
               </>
             )}
           </Button>

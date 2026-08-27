@@ -1,9 +1,9 @@
 "use client";
 
 import { forwardRef, useEffect, useMemo, useRef, useState } from "react";
-import { Maximize2, Minimize2 } from "lucide-react";
+import { Maximize2, Minimize2, ZoomIn, ZoomOut } from "lucide-react";
 import type { EditorState, OutputRatioId } from "@/models/editor";
-import { RATIOS, resolveRatio } from "@/config/ratios";
+import { resolveRatio } from "@/config/ratios";
 import { THEME_TOKENS } from "@/config/themes";
 import { PostCard, ThreadCard } from "./post-card";
 import { computeBestFit } from "@/lib/rendering/best-fit";
@@ -13,11 +13,16 @@ type Props = {
 };
 
 /**
- * The preview stage. Renders the PostCard inside a fixed-ratio container
- * with the warm off-white background. The card is scaled down to fit the
- * available screen space — the actual export uses the same PostCard at
- * full resolution via html-to-image (PNG), print stylesheet (PDF), or
- * requestAnimationFrame capture (MP4).
+ * The preview stage. Renders the PostCard centered on a warm off-white canvas
+ * with subtle dot grid background.
+ *
+ * Behavior:
+ *   - For landscape ratios (Compact, Standard, Wide): the card sizes to its
+ *     content (height: auto). The frame is the card + padding. No large gaps.
+ *   - For portrait ratios (9:16, 1:1, 4:5): the card fills the fixed-ratio
+ *     frame, with the timestamp+metrics row pinned to the bottom.
+ *   - The export uses the same PostCard at full resolution via html-to-image
+ *     (PNG), print stylesheet (PDF), or requestAnimationFrame capture (MP4).
  */
 export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewStage(
   { state },
@@ -25,9 +30,9 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
 ) {
   const innerRef = useRef<HTMLDivElement>(null);
   const [stageSize, setStageSize] = useState({ w: 0, h: 0 });
+  const [zoom, setZoom] = useState(1);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
-  // Watch stage size so we can scale the card.
   useEffect(() => {
     if (!innerRef.current) return;
     const el = innerRef.current;
@@ -49,11 +54,22 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
   const ratioId: OutputRatioId = bestFit?.ratioId ?? state.output.ratio;
   const ratio = resolveRatio(ratioId);
 
-  // Compute scale so the card fits inside the stage without clipping.
-  const padding = 32;
+  // Portrait ratios enforce a fixed height (card fills frame).
+  // Landscape ratios let the card size to content.
+  const isPortrait = ["9-16", "1-1", "4-5"].includes(ratioId);
+  const fillContainer = isPortrait;
+
+  // For landscape ratios, the frame width is the ratio.width and the height
+  // is dynamic (determined by content). For portrait, both are fixed.
+  const frameWidth = ratio.width;
+  const frameHeight = isPortrait ? ratio.height : ratio.width; // fallback for landscape
+
+  // Compute scale so the card fits inside the stage.
+  const padding = 48;
   const availW = Math.max(stageSize.w - padding * 2, 0);
   const availH = Math.max(stageSize.h - padding * 2, 0);
-  const scale = Math.min(availW / ratio.width, availH / ratio.height);
+  const baseScale = Math.min(availW / frameWidth, availH / frameHeight);
+  const scale = (baseScale || 0.0001) * zoom;
 
   const tokens = THEME_TOKENS[state.appearance.theme];
 
@@ -76,31 +92,30 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
         width: "100%",
         height: "100%",
         background: tokens.bg,
-        borderRadius: 24,
         overflow: "hidden",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
       }}
     >
-      {/* Grid background */}
+      {/* Dot grid background */}
       <div
         aria-hidden
         style={{
           position: "absolute",
           inset: 0,
-          backgroundImage: `radial-gradient(${state.appearance.theme === "dark" ? "rgba(255,255,255,0.04)" : "rgba(0,0,0,0.04)"} 1px, transparent 1px)`,
+          backgroundImage: `radial-gradient(${state.appearance.theme === "dark" ? "rgba(255,255,255,0.04)" : "rgba(0,0,0,0.06)"} 1px, transparent 1px)`,
           backgroundSize: "24px 24px",
           pointerEvents: "none",
         }}
       />
 
-      {/* Card canvas */}
+      {/* Card canvas — scaled to fit */}
       <div
         style={{
           position: "relative",
-          width: ratio.width,
-          height: ratio.height,
+          width: frameWidth,
+          height: isPortrait ? frameHeight : "auto",
           transform: `scale(${scale || 0.0001})`,
           transformOrigin: "center center",
         }}
@@ -108,11 +123,11 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
         {showThread ? (
           <ThreadCard state={state} />
         ) : (
-          <PostCard state={state} asExportTarget />
+          <PostCard state={state} asExportTarget fillContainer={fillContainer} />
         )}
       </div>
 
-      {/* Top-right controls */}
+      {/* Top-right: dimensions badge + fullscreen */}
       <div
         style={{
           position: "absolute",
@@ -125,7 +140,7 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
       >
         <div
           style={{
-            background: state.appearance.theme === "dark" ? "rgba(255,255,255,0.06)" : "rgba(255,255,255,0.7)",
+            background: state.appearance.theme === "dark" ? "rgba(255,255,255,0.06)" : "rgba(255,255,255,0.85)",
             backdropFilter: "blur(8px)",
             border: `1px solid ${tokens.cardBorder}`,
             borderRadius: 999,
@@ -133,9 +148,10 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
             fontSize: 12,
             color: tokens.textMuted,
             fontVariantNumeric: "tabular-nums",
+            fontWeight: 500,
           }}
         >
-          {ratio.width}×{ratio.height}
+          {ratio.width} × {ratio.height}
         </div>
         <button
           type="button"
@@ -145,7 +161,7 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
             width: 32,
             height: 32,
             borderRadius: 999,
-            background: state.appearance.theme === "dark" ? "rgba(255,255,255,0.06)" : "rgba(255,255,255,0.7)",
+            background: state.appearance.theme === "dark" ? "rgba(255,255,255,0.06)" : "rgba(255,255,255,0.85)",
             border: `1px solid ${tokens.cardBorder}`,
             color: tokens.text,
             display: "flex",
@@ -155,6 +171,83 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
           }}
         >
           {isFullscreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+        </button>
+      </div>
+
+      {/* Bottom-center: zoom controls */}
+      <div
+        style={{
+          position: "absolute",
+          bottom: 16,
+          left: "50%",
+          transform: "translateX(-50%)",
+          background: state.appearance.theme === "dark" ? "rgba(255,255,255,0.06)" : "rgba(255,255,255,0.85)",
+          backdropFilter: "blur(8px)",
+          border: `1px solid ${tokens.cardBorder}`,
+          borderRadius: 999,
+          padding: "4px 4px",
+          display: "flex",
+          alignItems: "center",
+          gap: 4,
+        }}
+      >
+        <button
+          type="button"
+          onClick={() => setZoom((z) => Math.max(0.25, z - 0.1))}
+          aria-label="Zoom out"
+          style={{
+            width: 28,
+            height: 28,
+            borderRadius: 999,
+            border: "none",
+            background: "transparent",
+            color: tokens.textMuted,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            cursor: "pointer",
+          }}
+        >
+          <ZoomOut size={14} />
+        </button>
+        <button
+          type="button"
+          onClick={() => setZoom(1)}
+          aria-label="Reset zoom"
+          style={{
+            minWidth: 48,
+            height: 28,
+            padding: "0 8px",
+            borderRadius: 999,
+            border: "none",
+            background: "transparent",
+            color: tokens.textMuted,
+            fontSize: 12,
+            fontWeight: 500,
+            fontVariantNumeric: "tabular-nums",
+            cursor: "pointer",
+          }}
+        >
+          {Math.round(zoom * 100)}%
+        </button>
+        <button
+          type="button"
+          onClick={() => setZoom((z) => Math.min(2, z + 0.1))}
+          aria-label="Zoom in"
+          style={{
+            width: 28,
+            height: 28,
+            borderRadius: 999,
+            border: "none",
+            background: "transparent",
+            color: tokens.textMuted,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            cursor: "pointer",
+          }}
+        >
+          <ZoomIn size={14} />
         </button>
       </div>
     </div>

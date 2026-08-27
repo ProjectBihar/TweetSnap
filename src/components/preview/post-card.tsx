@@ -3,7 +3,7 @@
 import { forwardRef, memo } from "react";
 import type { EditorState } from "@/models/editor";
 import type { PostModel } from "@/models/post";
-import { parseTweetSegments } from "@/lib/sanitize";
+import { parseTweetSegments, formatRelativeTime } from "@/lib/sanitize";
 import { Avatar } from "./author-row";
 import { MetricsRow } from "./metrics-row";
 import { MediaBlock } from "./media-block";
@@ -13,6 +13,11 @@ type CardProps = {
   state: EditorState;
   post?: PostModel | null;
   asExportTarget?: boolean;
+  /** When true, the card fills its container (used for portrait ratios
+   * where the export frame is fixed-size). When false, the card sizes to
+   * its content (used for landscape ratios like Compact/Standard/Wide so
+   * there are no large gaps). */
+  fillContainer?: boolean;
 };
 
 function renderTweetText(text: string, accent: string) {
@@ -26,14 +31,29 @@ function renderTweetText(text: string, accent: string) {
   });
 }
 
-/** Twitter "X" close button — top-right of card, replaces 1px X used before. */
-function XCloseButton({ color }: { color: string }) {
+/**
+ * The X close button — Twitter's modern "X" mark, sized for visibility.
+ * Sized at 22px to match the reference app's prominent placement.
+ */
+function XCloseButton({ color, size = 22 }: { color: string; size?: number }) {
   return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden>
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden>
       <path
         d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"
         fill={color}
       />
+    </svg>
+  );
+}
+
+/**
+ * The classic Twitter bird logo — used when `appearance.logoStyle === "classic"`.
+ * Pulled from /public/twitter-bird.svg (the actual Twitter bird icon).
+ */
+function TwitterBirdLogo({ color, size = 22 }: { color: string; size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill={color} aria-hidden>
+      <path d="M5.026 15c6.038 0 9.341-5.003 9.341-9.334q.002-.211-.006-.422A6.7 6.7 0 0 0 16 3.542a6.7 6.7 0 0 1-1.889.518 3.3 3.3 0 0 0 1.447-1.817 6.5 6.5 0 0 1-2.087.793A3.286 3.286 0 0 0 7.875 6.03a9.32 9.32 0 0 1-6.767-3.429 3.29 3.29 0 0 0 1.018 4.382A3.3 3.3 0 0 1 .64 6.575v.045a3.29 3.29 0 0 0 2.632 3.218 3.2 3.2 0 0 1-.865.115 3 3 0 0 1-.614-.057 3.28 3.28 0 0 0 3.067 2.277A6.6 6.6 0 0 1 .78 13.58a6 6 0 0 1-.78-.045A9.34 9.34 0 0 0 5.026 15" />
     </svg>
   );
 }
@@ -44,7 +64,7 @@ function XCloseButton({ color }: { color: string }) {
  * Layout follows Twitter's web client:
  *   - 48px avatar (left)
  *   - Author row (name + verified badge + @handle · time)
- *   - Tweet text (15px, line-height 1.4)
+ *   - Tweet text (15-28px, line-height 1.4)
  *   - Media (optional)
  *   - Quoted post (optional)
  *   - Timestamp line (Time · Date · Views)
@@ -54,13 +74,14 @@ function XCloseButton({ color }: { color: string }) {
  *   - Pure white background (light) / #15161A (dark)
  *   - Subtle 1px border, soft shadow
  *   - Rounded corners (configurable via appearance.curve)
- *   - X logo top-right (the modern X mark, not bird)
+ *   - X logo top-right (the modern X mark, or classic Twitter bird when
+ *     appearance.logoStyle === "classic")
  *
  * CRITICAL: the live preview AND every exporter (PNG/PDF/MP4) MUST render
  * from this exact component. Never fork a separate markup path for export.
  */
 export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
-  { state, post, asExportTarget = false },
+  { state, post, asExportTarget = false, fillContainer = false },
   ref
 ) {
   const { content, appearance, thread } = state;
@@ -78,7 +99,6 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
         birdBlue: "#1D9BF0",
         quotedBg: "#1A1B20",
         time: "#71767B",
-        hoverBg: "rgba(255,255,255,0.04)",
       }
     : {
         bg: "#FFFFFF",
@@ -89,7 +109,6 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
         birdBlue: "#1D9BF0",
         quotedBg: "#F7F9F9",
         time: "#536471",
-        hoverBg: "rgba(0,0,0,0.04)",
       };
 
   // The content fields come from `state.content` (user-edited) when no post is
@@ -108,6 +127,7 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
         likes: content.likes,
         views: content.views,
       };
+  const createdAt = post?.createdAt || "";
   const timeLabel = post ? "" : content.timeLabel;
   const dateLabel = post ? "" : content.dateLabel;
   const media = post?.media ?? [];
@@ -119,6 +139,14 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
     ? Math.round(appearance.textSize * 0.85)
     : appearance.textSize;
 
+  // For minimalist style, use relative time ("3w", "2d", "5h") like Twitter's
+  // compact timeline view.
+  const relativeTime = showMinimalist && createdAt ? formatRelativeTime(createdAt) : "";
+
+  // Logo to display in top-right corner
+  const Logo = appearance.logoStyle === "classic" ? TwitterBirdLogo : XCloseButton;
+  const logoColor = appearance.logoStyle === "classic" ? colors.birdBlue : colors.textMuted;
+
   return (
     <div
       ref={ref}
@@ -129,7 +157,7 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
         borderRadius: appearance.curve,
         padding: appearance.padding,
         width: "100%",
-        height: "100%",
+        height: fillContainer ? "100%" : "auto",
         boxSizing: "border-box",
         display: "flex",
         flexDirection: "column",
@@ -142,27 +170,26 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
         position: "relative",
       }}
     >
-      {/* X close button (Twitter's modern "X" mark) — top-right corner */}
+      {/* X close button (or Twitter bird) — top-right corner, sized for visibility */}
       <div
         style={{
           position: "absolute",
-          top: appearance.padding * 0.5,
-          right: appearance.padding * 0.5,
-          width: 32,
-          height: 32,
+          top: appearance.padding * 0.4,
+          right: appearance.padding * 0.4,
+          width: 36,
+          height: 36,
           borderRadius: 999,
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          color: colors.textMuted,
         }}
         aria-hidden
       >
-        <XCloseButton color={colors.textMuted} />
+        <Logo color={logoColor} size={22} />
       </div>
 
       {/* Author row: avatar + name + verified badge + handle */}
-      <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
+      <div style={{ display: "flex", alignItems: "flex-start", gap: 12, paddingRight: 36 }}>
         <Avatar
           author={{ name: displayName, username, avatarUrl, verified }}
           theme={appearance.theme}
@@ -187,6 +214,12 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
             <span style={{ color: colors.textMuted, fontSize: showMinimalist ? 14 : 15 }}>
               @{username || "username"}
             </span>
+            {showMinimalist && relativeTime && (
+              <>
+                <span style={{ color: colors.textMuted, fontSize: 14 }}>·</span>
+                <span style={{ color: colors.textMuted, fontSize: 14 }}>{relativeTime}</span>
+              </>
+            )}
           </div>
           {!showMinimalist && (
             <span style={{ color: colors.textMuted, fontSize: 14, fontWeight: 400 }}>
@@ -229,40 +262,60 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
         showQuotedPost={thread.showQuotedPost && !showMinimalist && !!quotedPost}
       />
 
-      {/* Timestamp + metrics */}
-      <div
-        style={{
-          marginTop: "auto",
-          paddingTop: 12,
-          borderTop: `1px solid ${colors.border}`,
-        }}
-      >
-        {(timeLabel || dateLabel) && showMinimalist && (
-          <div style={{ color: colors.time, fontSize: 13, marginBottom: 8 }}>
-            {timeLabel}{timeLabel && dateLabel ? " · " : ""}{dateLabel}
-          </div>
-        )}
-        {!showMinimalist && (metrics.views !== undefined) && (
-          <div style={{ color: colors.time, fontSize: 13, marginBottom: 8, marginTop: 8 }}>
-            {Math.round((metrics.views ?? 0) / 1000 * 10) / 10}K Views
-          </div>
-        )}
-        <MetricsRow
-          metrics={metrics}
-          theme={appearance.theme}
-          style={appearance.style}
-        />
-      </div>
+      {/* Footer — timestamp + metrics. In minimalist mode, metrics are hidden. */}
+      {!showMinimalist && (
+        <div
+          style={{
+            marginTop: fillContainer ? "auto" : 16,
+            paddingTop: 12,
+            borderTop: `1px solid ${colors.border}`,
+          }}
+        >
+          {(timeLabel || dateLabel) && (
+            <div style={{ color: colors.time, fontSize: 13, marginBottom: 8 }}>
+              {timeLabel}{timeLabel && dateLabel ? " · " : ""}{dateLabel}
+              {metrics.views !== undefined && (
+                <>
+                  <span style={{ margin: "0 4px" }}>·</span>
+                  <strong style={{ color: colors.text, fontWeight: 700 }}>
+                    {formatViewCount(metrics.views)} Views
+                  </strong>
+                </>
+              )}
+            </div>
+          )}
+          <MetricsRow metrics={metrics} theme={appearance.theme} style={appearance.style} />
+        </div>
+      )}
+
+      {/* In minimalist mode, show inline reply/repost/likes counts (no icons) */}
+      {showMinimalist && (
+        <div style={{ marginTop: 8, color: colors.textMuted, fontSize: 13 }}>
+          {metrics.replies !== undefined && <span>{metrics.replies} replies</span>}
+          {metrics.replies !== undefined && metrics.reposts !== undefined && <span> · </span>}
+          {metrics.reposts !== undefined && <span>{metrics.reposts} reposts</span>}
+          {metrics.reposts !== undefined && metrics.likes !== undefined && <span> · </span>}
+          {metrics.likes !== undefined && <span>{metrics.likes} likes</span>}
+        </div>
+      )}
     </div>
   );
 });
 
+function formatViewCount(n: number): string {
+  if (n < 1000) return String(n);
+  if (n < 1_000_000) {
+    const v = n / 1000;
+    return (v >= 100 ? Math.round(v) : Math.round(v * 10) / 10) + "K";
+  }
+  const v = n / 1_000_000;
+  return (v >= 100 ? Math.round(v) : Math.round(v * 10) / 10) + "M";
+}
+
 /**
- * Verified badge — supports blue (standard), gold (business), gray (government).
- * Default is blue, mirroring Twitter's individual verified account.
- *
- * Premium X subscribers get the same blue badge as standard verified accounts.
- * Businesses get gold. Governments get gray.
+ * Verified badge — supports blue (standard + Premium X), gold (business),
+ * gray (government). Default is blue, mirroring Twitter's individual
+ * verified account.
  */
 export function VerifiedBadge({
   size = 18,
@@ -273,10 +326,10 @@ export function VerifiedBadge({
 }) {
   const fillColor =
     variant === "gold"
-      ? "#E7CE7D" // Twitter business gold
+      ? "#E7CE7D"
       : variant === "gray"
-        ? "#8B98A5" // Twitter government gray
-        : "#1D9BF0"; // Twitter verified blue
+        ? "#8B98A5"
+        : "#1D9BF0";
 
   return (
     <svg
@@ -314,7 +367,7 @@ export function ThreadCard({
   const post = state.post;
   const subPosts = post?.threadPosts ?? [];
   if (subPosts.length === 0) {
-    return <PostCard ref={ref} state={state} asExportTarget />;
+    return <PostCard ref={ref} state={state} asExportTarget fillContainer />;
   }
   return (
     <div

@@ -43,7 +43,10 @@ export function parseTweetUrl(input: string): UrlParseResult {
   const m = POST_ID_RE.exec(parsed.pathname);
   if (!m) return { ok: false, error: "URL must contain a /status/{id} path" };
   const postId = m[1];
-  if (!/^\d{5,}$/.test(postId)) return { ok: false, error: "Post ID doesn't look numeric" };
+  // Twitter IDs have been snowflake-based since 2010 (typically 18-19 digits),
+  // but very old tweets have short numeric IDs (e.g. tweet 20 is Jack Dorsey's
+  // first tweet). Accept any positive integer.
+  if (!/^\d+$/.test(postId)) return { ok: false, error: "Post ID must be numeric" };
 
   const usernameMatch = /^\/([^/]+)\/status\//i.exec(parsed.pathname);
   const username = usernameMatch?.[1] && usernameMatch[1] !== "i" ? usernameMatch[1] : undefined;

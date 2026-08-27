@@ -133,6 +133,33 @@ export function formatDateLabel(iso: string): string {
 }
 
 /**
+ * Produce a relative time string like "3w", "2d", "5h", "30m", "now"
+ * (matching Twitter's compact timeline format).
+ *
+ * Used in minimalist style where space is tight.
+ */
+export function formatRelativeTime(iso: string): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const now = Date.now();
+  const then = d.getTime();
+  const diff = Math.max(0, now - then);
+  const sec = Math.floor(diff / 1000);
+  if (sec < 60) return "now";
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min}m`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return `${hr}h`;
+  const day = Math.floor(hr / 24);
+  if (day < 7) return `${day}d`;
+  const week = Math.floor(day / 7);
+  if (week < 52) return `${week}w`;
+  const yr = Math.floor(day / 365);
+  return `${yr}y`;
+}
+
+/**
  * Clamp a number into [min, max]. Defensive against bad manual input.
  */
 export function clamp(n: number, min: number, max: number): number {
