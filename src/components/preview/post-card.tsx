@@ -330,6 +330,7 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
             <img
               src={c.card.imageUrl}
               alt={c.card.title}
+              crossOrigin="anonymous"
               style={{
                 width: "100%",
                 maxHeight: 280,

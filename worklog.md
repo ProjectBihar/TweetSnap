@@ -456,3 +456,26 @@ Stage Summary:
 - Quoted note tweets now return full text via x.com scraping
 - Short quoted tweets are unaffected (scrape is tried but shorter text is discarded)
 - Media (images) in quoted tweets was already working via mediaDetails — confirmed with 4 images in David Perell quote
+
+---
+Task ID: 8
+Agent: main (super-z)
+Task: Fix image resolution — tweet images and avatars should appear at full resolution in both preview and PNG export.
+
+Work Log:
+- Investigated: Twitter CDN (pbs.twimg.com) supports URL params for image sizes. Default URL may serve downscaled variants.
+- Found: syndication returns base URLs without size params (e.g. https://pbs.twimg.com/media/ABC.jpg). Appending ?format=jpg&name=orig forces full-resolution.
+- Added toFullResImageUrl() helper in normalize.ts — appends ?format=<ext>&name=orig to all pbs.twimg.com image URLs.
+- Updated avatar URLs to use ?format=jpg&name=400x400 (sufficient for 48px avatar at 3x DPR export = 144px).
+- Added crossOrigin="anonymous" to all <img> tags in MediaBlock, author-row, and post-card (link card image). Without this, html-to-image can't read image pixels for PNG export (canvas tainting).
+- Found critical bug: to-png.ts had cacheBust: true, which appends a timestamp to image URLs. This broke Twitter CDN's query string format (?format=jpg&name=orig&123456 → 404 not found), causing all images to fail loading during export.
+- Fixed: set cacheBust: false in to-png.ts. Images are already loaded in DOM with crossOrigin="anonymous", so browser cache is sufficient.
+- Verified: PNG export of ProjectBihar tweet (with 5 images) now produces 4.3MB file (was 438KB with no images). Vision analysis confirms all 4 quoted tweet images are "sharp and full resolution without pixelation".
+- Lint clean.
+
+Stage Summary:
+- Tweet images now use ?format=<ext>&name=orig for full resolution
+- Avatars use ?format=jpg&name=400x400 (sufficient for export)
+- crossOrigin="anonymous" on all <img> tags enables CORS image reading for PNG export
+- Fixed cacheBust bug that was breaking Twitter CDN URLs during export
+- Verified: 4.3MB PNG export with all images at full resolution

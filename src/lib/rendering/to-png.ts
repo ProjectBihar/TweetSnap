@@ -28,7 +28,12 @@ export async function exportPng(
     width: ratio.width,
     height: ratio.height,
     pixelRatio: dpr,
-    cacheBust: true,
+    // cacheBust: false — when true, html-to-image appends a timestamp to
+    // image URLs, which breaks Twitter CDN's query string format
+    // (?format=jpg&name=orig&123456 → 404 not found). The images are already
+    // loaded in the DOM with crossOrigin="anonymous", so the browser cache
+    // is sufficient.
+    cacheBust: false,
     backgroundColor: undefined, // PostCard has its own bg
     skipFonts: false,
     style: {

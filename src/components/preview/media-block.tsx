@@ -118,6 +118,7 @@ function MediaBlockBase({ media, theme, scale = 1 }: Props) {
             <img
               src={m.url}
               alt={m.alt || "post media"}
+              crossOrigin="anonymous"
               loading="lazy"
               onError={() => setErrored((p) => ({ ...p, [m.url + idx]: true }))}
               style={{

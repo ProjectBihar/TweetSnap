@@ -70,6 +70,7 @@ function AvatarBase({ author, theme, size = "standard" }: Props) {
         alt={`${author.name || author.username}'s avatar`}
         width={px}
         height={px}
+        crossOrigin="anonymous"
         onError={() => setErrored(true)}
         style={{
           width: "100%",

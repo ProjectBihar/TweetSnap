@@ -19,6 +19,33 @@ import type { RawTweet } from "./schema";
 
 type AnyRecord = Record<string, any>;
 
+/**
+ * Convert a Twitter image URL to its full-resolution variant.
+ *
+ * Twitter's image CDN (pbs.twimg.com) supports URL params to request
+ * different sizes. The default (no param) may serve a downscaled variant.
+ * Appending `?name=orig` forces the CDN to serve the original uploaded
+ * image at its full resolution.
+ *
+ * Also detects the format from the URL extension (jpg/png/webp) and
+ * explicitly requests it via `?format=...&name=orig` for reliability.
+ *
+ * Examples:
+ *   https://pbs.twimg.com/media/ABC.jpg → ?format=jpg&name=orig
+ *   https://pbs.twimg.com/media/ABC.png → ?format=png&name=orig
+ */
+function toFullResImageUrl(url: string): string {
+  if (!url) return url;
+  // Only transform pbs.twimg.com URLs.
+  if (!url.includes("pbs.twimg.com")) return url;
+  // Don't double-append if there's already a query string.
+  if (url.includes("?")) return url;
+  // Detect format from extension.
+  const extMatch = /\.([a-zA-Z]{3,4})$/.exec(url);
+  const format = extMatch?.[1].toLowerCase() || "jpg";
+  return `${url}?format=${format}&name=orig`;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Fix 1: Full text extraction — keep the longest candidate
 // ─────────────────────────────────────────────────────────────────────────────
@@ -115,11 +142,13 @@ export function normalizeMedia(raw: RawTweet): MediaItem[] {
 
     out.push({
       type,
-      url: type === "image" ? url : (videoUrl ?? url),
+      // For images: append ?name=orig to force full resolution from Twitter's CDN.
+      // Without this, the CDN may serve a smaller variant by default.
+      url: type === "image" ? toFullResImageUrl(url) : (videoUrl ?? url),
       width: m.original_info?.width,
       height: m.original_info?.height,
       alt: m.ext_alt_text,
-      posterUrl: type !== "image" ? url : undefined,
+      posterUrl: type !== "image" ? toFullResImageUrl(url) : undefined,
     });
   }
 
@@ -145,13 +174,28 @@ function resolveVerifiedVariant(user: AnyRecord): VerifiedVariant | undefined {
 
 function normalizeAuthor(user: AnyRecord | undefined): Author {
   const u = user || {};
+  // Avatar: replace _normal (tiny) with _400x400 for display, but for export
+  // we want even larger. Use _original if available, else _400x400.
+  // Twitter avatar URL format: https://pbs.twimg.com/profile_images/<id>/<hash>_normal.jpg
+  // Size suffixes: _mini (24px), _normal (48px), _bigger (73px), _400x400, _200x200, _original
+  let avatarUrl = u.profile_image_url_https;
+  if (avatarUrl) {
+    // Strip any existing size suffix, then add _400x400 (good balance of size/quality).
+    // For PNG export at 3x DPR, 400x400 is sufficient for a 48px avatar (48*3=144 < 400).
+    avatarUrl = avatarUrl
+      .replace(/_(normal|mini|bigger|200x200|400x400|reasonably_small|x96)\./, "_400x400.")
+      .replace(/_original\./, "_400x400.");
+    // Append format=jpg&name=400x400 for explicit sizing.
+    if (!avatarUrl.includes("?") && avatarUrl.includes("pbs.twimg.com")) {
+      const ext = avatarUrl.endsWith(".png") ? "png" : "jpg";
+      avatarUrl = `${avatarUrl}?format=${ext}&name=400x400`;
+    }
+  }
   return {
     id: u.id_str || "",
     name: u.name || "Unknown",
     username: u.screen_name || "unknown",
-    avatarUrl: u.profile_image_url_https
-      ? u.profile_image_url_https.replace(/_normal\./, "_400x400.")
-      : undefined,
+    avatarUrl,
     verified: !!(u.is_blue_verified || u.verified || u.verified_type),
     verifiedVariant: resolveVerifiedVariant(u),
   };
