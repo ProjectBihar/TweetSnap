@@ -1,155 +1,241 @@
-import type { PostModel } from "@/models/post";
+import type { PostModel, MediaItem, Author, Metrics, Entity, VerifiedVariant } from "@/models/post";
 import { formatTimeLabel, formatDateLabel } from "@/lib/sanitize";
+import type { RawTweet } from "./schema";
 
 /**
- * Defensive normalization of the unofficial syndication endpoint response.
+ * Normalize a raw syndication response into our internal PostModel.
  *
- * IMPORTANT: The endpoint's shape is unofficial and varies between tweets.
- * We do NOT use a strict Zod schema here — instead we defensively pick fields
- * and fall back to "" / undefined / [] for anything missing. This is more
- * robust than strict validation, which was rejecting valid responses that
- * contained quotes or threads.
+ * CRITICAL RULES:
+ *   1. NEVER throw — degrade gracefully on missing fields.
+ *   2. NEVER treat the `text` field as authoritative — use chooseFullText().
+ *   3. ALWAYS read `quoted_tweet` (the bug was that this was being skipped).
+ *   4. ALWAYS read `mediaDetails` (NOT `extended_entities.media` — that's legacy).
+ *   5. Log which text candidate was used (for debugging).
+ *
+ * Thread posts and parent posts are attached by the caller (the route handler)
+ * — the normalizer itself only normalizes a single tweet + its embedded
+ * quoted_tweet.
  */
 
 type AnyRecord = Record<string, any>;
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Fix 1: Full text extraction — keep the longest candidate
+// ─────────────────────────────────────────────────────────────────────────────
+
 /**
- * Resolve the verified variant from the raw author object.
- * Returns "blue" (default), "gold" (business), or "gray" (government).
+ * Choose the full text of a tweet from all possible fields.
  *
- * The syndication endpoint exposes this via:
- *   - user.verified_type === "Business"  → gold
- *   - user.verified_type === "Government" → gray
- *   - user.is_blue_verified === true     → blue
- *   - user.verified === true (legacy)    → blue
+ * Candidate fields (checked in order of preference):
+ *   1. `note_tweet.text` — long-form posts (the extended text field).
+ *   2. `full_text` — legacy extended-tweet compatibility field.
+ *   3. `text` — default/short field (may be truncated for note tweets).
+ *
+ * We keep the LONGEST candidate because the syndication endpoint sometimes
+ * truncates `text` but leaves `note_tweet.text` or `full_text` intact.
+ *
+ * If `note_tweet` is present but `note_tweet.text` is missing, the caller
+ * should scrape x.com to fetch the full text — that's a separate code path.
+ *
+ * @returns { text, source } — the text and which field it came from.
  */
-function resolveVerifiedVariant(user: AnyRecord): "blue" | "gold" | "gray" | undefined {
+export function chooseFullText(raw: RawTweet): { text: string; source: string } {
+  const candidates: { text: string; source: string }[] = [];
+
+  if (raw.note_tweet?.text) {
+    candidates.push({ text: raw.note_tweet.text, source: "note_tweet.text" });
+  }
+  if (raw.full_text) {
+    candidates.push({ text: raw.full_text, source: "full_text" });
+  }
+  if (raw.text) {
+    candidates.push({ text: raw.text, source: "text" });
+  }
+
+  if (candidates.length === 0) return { text: "", source: "none" };
+
+  // Sort longest first.
+  candidates.sort((a, b) => b.text.length - a.text.length);
+  return candidates[0];
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Fix 3: Media extraction — use mediaDetails, sort video variants by bitrate
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Extract media from the raw tweet. Uses `mediaDetails` (canonical) with
+ * fallback to `photos` for image-only tweets.
+ *
+ * For videos: filter to `video/mp4` variants and pick the highest bitrate.
+ */
+export function normalizeMedia(raw: RawTweet): MediaItem[] {
+  const out: MediaItem[] = [];
+  const sources: AnyRecord[] = [];
+
+  // Primary: mediaDetails (canonical array).
+  if (raw.mediaDetails && raw.mediaDetails.length > 0) {
+    sources.push(...raw.mediaDetails);
+  }
+
+  // Fallback: photos (for tweets with only images).
+  if (sources.length === 0 && raw.photos && raw.photos.length > 0) {
+    for (const p of raw.photos) {
+      sources.push({
+        type: "photo",
+        media_url_https: p.url,
+        original_info: { width: p.width, height: p.height },
+        ext_alt_text: p.alt_text,
+      });
+    }
+  }
+
+  // Last resort: extended_entities.media (legacy path).
+  if (sources.length === 0 && raw.extended_entities?.media) {
+    sources.push(...raw.extended_entities.media);
+  }
+
+  for (const m of sources) {
+    if (!m || typeof m !== "object") continue;
+    const url = m.media_url_https || m.media_url;
+    if (!url) continue;
+
+    let type: "image" | "video" | "gif" = "image";
+    if (m.type === "video") type = "video";
+    else if (m.type === "animated_gif") type = "gif";
+
+    // For videos/gifs: pick the highest-bitrate mp4 variant.
+    let videoUrl: string | undefined;
+    if (type === "video" || type === "gif") {
+      const variants = (m.video_info?.variants ?? [])
+        .filter((v: AnyRecord) => v.content_type === "video/mp4")
+        .sort((a: AnyRecord, b: AnyRecord) => (b.bitrate ?? 0) - (a.bitrate ?? 0));
+      videoUrl = variants[0]?.url;
+    }
+
+    out.push({
+      type,
+      url: type === "image" ? url : (videoUrl ?? url),
+      width: m.original_info?.width,
+      height: m.original_info?.height,
+      alt: m.ext_alt_text,
+      posterUrl: type !== "image" ? url : undefined,
+    });
+  }
+
+  // Dedupe by URL.
+  const seen = new Set<string>();
+  return out.filter((m) => {
+    if (seen.has(m.url)) return false;
+    seen.add(m.url);
+    return true;
+  });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Author + verified variant extraction
+// ─────────────────────────────────────────────────────────────────────────────
+
+function resolveVerifiedVariant(user: AnyRecord): VerifiedVariant | undefined {
   if (user.verified_type === "Business") return "gold";
   if (user.verified_type === "Government") return "gray";
   if (user.is_blue_verified || user.verified) return "blue";
   return undefined;
 }
 
-export function normalizeSyndication(raw: unknown): PostModel | null {
-  if (!raw || typeof raw !== "object") return null;
-  const d = raw as AnyRecord;
-  if (!d.id_str && !d.id) return null;
-
-  const text = (d.full_text || d.text || "").toString();
-  const createdAt = d.created_at
-    ? new Date(d.created_at).toISOString()
-    : new Date().toISOString();
-  const media = extractMedia(d);
-  const user = d.user || {};
-
-  // Quoted tweet — syndication embeds this as `quoted_tweet` for quote tweets.
-  let quotedPost: PostModel | undefined;
-  if (d.quoted_tweet) {
-    quotedPost = normalizeQuoted(d.quoted_tweet);
-  }
-
-  // Extract in-reply-to username from entities (mentions) if available,
-  // matching the in_reply_to_status_id_str.
-  let inReplyToUsername: string | undefined;
-  if (d.in_reply_to_status_id_str) {
-    const mentions = d.entities?.mentions || [];
-    const firstMention = mentions.find((m: AnyRecord) => m.id_str === d.in_reply_to_user_id_str);
-    inReplyToUsername = firstMention?.screen_name;
-  }
-
+function normalizeAuthor(user: AnyRecord | undefined): Author {
+  const u = user || {};
   return {
-    id: d.id_str || String(d.id || ""),
-    text,
-    author: {
-      id: user.id_str || "",
-      name: user.name || "Unknown",
-      username: user.screen_name || "unknown",
-      avatarUrl: user.profile_image_url_https
-        ? user.profile_image_url_https.replace(/_normal\./, "_400x400.")
-        : undefined,
-      verified: !!(user.is_blue_verified || user.verified || user.verified_type),
-      verifiedVariant: resolveVerifiedVariant(user),
-    },
-    metrics: {
-      replies: typeof d.reply_count === "number" ? d.reply_count : undefined,
-      reposts: typeof d.retweet_count === "number" ? d.retweet_count : undefined,
-      likes: typeof d.favorite_count === "number" ? d.favorite_count : undefined,
-      views: d.view_count ? Number(d.view_count) : undefined,
-      bookmarks: typeof d.bookmark_count === "number" ? d.bookmark_count : undefined,
-      quotes: typeof d.quote_count === "number" ? d.quote_count : undefined,
-    },
-    createdAt,
-    media,
-    entities: extractEntities(d),
-    inReplyToId: d.in_reply_to_status_id_str || undefined,
-    inReplyToUsername,
-    quotedPost,
-    card: extractCard(d),
-    isThread: false,
-    threadPosts: [],
-    lang: d.lang,
-    source: d.source,
+    id: u.id_str || "",
+    name: u.name || "Unknown",
+    username: u.screen_name || "unknown",
+    avatarUrl: u.profile_image_url_https
+      ? u.profile_image_url_https.replace(/_normal\./, "_400x400.")
+      : undefined,
+    verified: !!(u.is_blue_verified || u.verified || u.verified_type),
+    verifiedVariant: resolveVerifiedVariant(u),
   };
 }
 
-/**
- * Extract rich-text entities from the syndication response. Used by the
- * renderer to color mentions/hashtags/URLs appropriately.
- *
- * Note: the TweetText component already does its own regex-based parsing
- * as a fallback, so this is supplementary. If `entities` is missing or
- * sparse, the renderer still works correctly.
- */
-function extractEntities(d: AnyRecord): any[] | undefined {
-  const e = d.entities;
+// ─────────────────────────────────────────────────────────────────────────────
+// Entity extraction (mentions, hashtags, URLs, cashtags)
+// ─────────────────────────────────────────────────────────────────────────────
+
+function normalizeEntities(raw: RawTweet): Entity[] | undefined {
+  const e = raw.entities;
   if (!e) return undefined;
-  const out: any[] = [];
-  for (const url of e.urls || []) {
-    out.push({
-      type: "url",
-      text: url.url,
-      url: url.expanded_url || url.url,
-    });
+  const out: Entity[] = [];
+
+  for (const u of e.urls ?? []) {
+    if (u.expanded_url || u.url) {
+      out.push({
+        type: "url",
+        text: u.display_url || u.url || "",
+        url: u.expanded_url || u.url,
+      });
+    }
   }
-  for (const m of e.mentions || []) {
-    out.push({
-      type: "mention",
-      text: `@${m.screen_name}`,
-      url: `https://x.com/${m.screen_name}`,
-    });
+  for (const m of e.user_mentions ?? []) {
+    if (m.screen_name) {
+      out.push({
+        type: "mention",
+        text: `@${m.screen_name}`,
+        url: `https://x.com/${m.screen_name}`,
+      });
+    }
   }
-  for (const h of e.hashtags || []) {
-    out.push({
-      type: "hashtag",
-      text: `#${h.text}`,
-      url: `https://x.com/hashtag/${h.text}`,
-    });
+  for (const h of e.hashtags ?? []) {
+    if (h.text) {
+      out.push({
+        type: "hashtag",
+        text: `#${h.text}`,
+        url: `https://x.com/hashtag/${h.text}`,
+      });
+    }
   }
-  for (const c of e.symbols || []) {
-    out.push({
-      type: "cashtag",
-      text: `$${c.text}`,
-      url: `https://x.com/search?q=%24${c.text}`,
-    });
+  for (const s of e.symbols ?? []) {
+    if (s.text) {
+      out.push({
+        type: "cashtag",
+        text: `$${s.text}`,
+        url: `https://x.com/search?q=%24${s.text}`,
+      });
+    }
   }
+
   return out.length > 0 ? out : undefined;
 }
 
-/**
- * Extract link card preview (unfurl) from the syndication response.
- * Twitter exposes this under `card` for tweets that share article links.
- */
-function extractCard(d: AnyRecord): PostModel["card"] | undefined {
-  const card = d.card;
+// ─────────────────────────────────────────────────────────────────────────────
+// Metrics extraction
+// ─────────────────────────────────────────────────────────────────────────────
+
+function normalizeMetrics(raw: RawTweet): Metrics {
+  return {
+    replies: typeof raw.reply_count === "number" ? raw.reply_count : undefined,
+    reposts: typeof raw.retweet_count === "number" ? raw.retweet_count : undefined,
+    likes: typeof raw.favorite_count === "number" ? raw.favorite_count : undefined,
+    views: raw.view_count ? Number(raw.view_count) : undefined,
+    bookmarks: typeof raw.bookmark_count === "number" ? raw.bookmark_count : undefined,
+    quotes: typeof raw.quote_count === "number" ? raw.quote_count : undefined,
+  };
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Link card extraction (unfurls)
+// ─────────────────────────────────────────────────────────────────────────────
+
+function normalizeCard(raw: RawTweet): PostModel["card"] | undefined {
+  const card = raw.card;
   if (!card || typeof card !== "object") return undefined;
-  // The card structure varies; we attempt to extract the common fields.
-  const bindingValues = card.binding_values || {};
-  const title = bindingValues.title?.string_value || bindingValues.title;
-  const description = bindingValues.description?.string_value || bindingValues.description;
-  const imageUrl = bindingValues.thumbnail_image_large?.image_value?.url
-    || bindingValues.thumbnail_image?.image_value?.url;
-  const siteName = bindingValues.vanity_url?.string_value || bindingValues.vanity_url;
-  const url = card.url || bindingValues.card_url?.string_value;
+  const bv = card.binding_values || {};
+  const title = bv.title?.string_value || bv.title;
+  const description = bv.description?.string_value || bv.description;
+  const imageUrl =
+    bv.thumbnail_image_large?.image_value?.url ||
+    bv.thumbnail_image?.image_value?.url;
+  const siteName = bv.vanity_url?.string_value || bv.vanity_url;
+  const url = card.url || bv.card_url?.string_value;
   if (!title && !description && !imageUrl) return undefined;
   return {
     url: url || "",
@@ -160,77 +246,97 @@ function extractCard(d: AnyRecord): PostModel["card"] | undefined {
   };
 }
 
-function extractMedia(d: AnyRecord): PostModel["media"] {
-  const out: PostModel["media"] = [];
-  // Try multiple possible locations — the endpoint's shape varies.
-  const sources: AnyRecord[] = [].concat(
-    d.extended_entities?.media || [],
-    d.entities?.media || [],
-    d.photos || []
-  );
-  for (const m of sources) {
-    if (!m || typeof m !== "object") continue;
-    const url = m.media_url_https || m.media_url;
-    if (!url) continue;
-    let type: "image" | "video" | "gif" = "image";
-    if (m.type === "video") type = "video";
-    else if (m.type === "animated_gif") type = "gif";
-    out.push({
-      type,
-      url,
-      width: m.original_info?.width,
-      height: m.original_info?.height,
-      alt: m.alt_text,
-    });
-  }
-  // Dedupe by URL
-  const seen = new Set<string>();
-  return out.filter((m) => {
-    if (seen.has(m.url)) return false;
-    seen.add(m.url);
-    return true;
-  });
+// ─────────────────────────────────────────────────────────────────────────────
+// Quoted post extraction — Fix 2: first-class object, recursive
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Normalize the quoted tweet. Returns undefined if no quote is present.
+ *
+ * The caller is responsible for:
+ *   - Detecting quote tweets via URL entities when `quoted_tweet` is absent
+ *     (the route handler does this).
+ *   - Capping recursion at 2 levels (a quote of a quote).
+ *   - Rendering an "unavailable" placeholder when the quote fetch fails.
+ */
+function normalizeQuotedPost(raw: RawTweet): PostModel | undefined {
+  if (!raw.quoted_tweet) return undefined;
+  // Recursively normalize the quoted tweet.
+  return normalizeSyndication(raw.quoted_tweet);
 }
 
-function normalizeQuoted(t: AnyRecord): PostModel {
-  const text = (t.full_text || t.text || "").toString();
-  const user = t.user || {};
-  const media = extractMedia(t);
+// ─────────────────────────────────────────────────────────────────────────────
+// Main normalizer
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Normalize a raw syndication response into a PostModel.
+ *
+ * Returns null if the response doesn't contain a valid tweet.
+ *
+ * NOTE: This function does NOT fetch the full text of note tweets from x.com.
+ * The caller (route handler) must check if `note_tweet` is present but
+ * `note_tweet.text` is missing, and if so, call the x.com scraper to fetch
+ * the full text and overwrite `post.text` before returning to the client.
+ */
+export function normalizeSyndication(raw: unknown): PostModel | null {
+  if (!raw || typeof raw !== "object") return null;
+  const d = raw as RawTweet;
+  if (!d.id_str && !d.id) return null;
+
+  // Choose full text — log which candidate was used.
+  const { text, source } = chooseFullText(d);
+  console.log(
+    `[normalize] tweet ${d.id_str}: text length=${text.length}, source=${source}` +
+    (d.note_tweet && !d.note_tweet.text
+      ? " (note_tweet present but .text missing — caller should scrape x.com)"
+      : "")
+  );
+
+  const createdAt = d.created_at
+    ? new Date(d.created_at).toISOString()
+    : new Date().toISOString();
+
+  const media = normalizeMedia(d);
+  const user = d.user || {};
+  const quotedPost = normalizeQuotedPost(d);
+
+  // Extract in-reply-to username from entities.mentions if available.
+  let inReplyToUsername: string | undefined;
+  if (d.in_reply_to_status_id_str) {
+    const mentions = d.entities?.user_mentions || [];
+    const firstMention = mentions.find(
+      (m) => m.id_str === d.in_reply_to_user_id_str
+    );
+    inReplyToUsername = firstMention?.screen_name || d.in_reply_to_screen_name;
+  }
+
   return {
-    id: t.id_str || "",
+    id: d.id_str || String(d.id || ""),
     text,
-    author: {
-      id: user.id_str || "",
-      name: user.name || "Unknown",
-      username: user.screen_name || "unknown",
-      avatarUrl: user.profile_image_url_https
-        ? user.profile_image_url_https.replace(/_normal\./, "_400x400.")
-        : undefined,
-      verified: !!(user.is_blue_verified || user.verified || user.verified_type),
-      verifiedVariant: resolveVerifiedVariant(user),
-    },
-    metrics: {
-      replies: typeof t.reply_count === "number" ? t.reply_count : undefined,
-      reposts: typeof t.retweet_count === "number" ? t.retweet_count : undefined,
-      likes: typeof t.favorite_count === "number" ? t.favorite_count : undefined,
-      views: t.view_count ? Number(t.view_count) : (t.conversation_count || undefined),
-      bookmarks: typeof t.bookmark_count === "number" ? t.bookmark_count : undefined,
-    },
-    createdAt: t.created_at ? new Date(t.created_at).toISOString() : new Date().toISOString(),
+    author: normalizeAuthor(user),
+    metrics: normalizeMetrics(d),
+    createdAt,
     media,
-    entities: extractEntities(t),
-    quotedPost: t.quoted_tweet ? normalizeQuoted(t.quoted_tweet) : undefined,
-    card: extractCard(t),
-    isThread: false,
-    threadPosts: [],
-    lang: t.lang,
-    source: t.source,
+    entities: normalizeEntities(d),
+    inReplyToId: d.in_reply_to_status_id_str || undefined,
+    inReplyToUsername,
+    quotedPost,
+    card: normalizeCard(d),
+    isThread: false, // set by caller after thread walking
+    threadPosts: [], // set by caller after thread walking
+    lang: d.lang,
+    source: undefined, // syndication doesn't expose the source client string reliably
   };
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// oEmbed fallback normalizer
+// ─────────────────────────────────────────────────────────────────────────────
+
 /**
  * Build a minimal PostModel from an oEmbed response (fallback path).
- * Only author + text are reliably available.
+ * Only author + text are reliably available; everything else is undefined.
  */
 export function normalizeOEmbed(raw: unknown, postId: string): PostModel {
   if (!raw || typeof raw !== "object") {
@@ -246,8 +352,9 @@ export function normalizeOEmbed(raw: unknown, postId: string): PostModel {
     };
   }
   const d = raw as AnyRecord;
-  // Extract text from the HTML embed blockquote (best-effort, no HTML parser).
-  const textMatch = /<blockquote[^>]*>([\s\S]*?)<\/blockquote>/i.exec(d.html || "");
+  const textMatch = /<blockquote[^>]*>([\s\S]*?)<\/blockquote>/i.exec(
+    d.html || ""
+  );
   let text = "";
   if (textMatch) {
     text = textMatch[1]
@@ -259,12 +366,12 @@ export function normalizeOEmbed(raw: unknown, postId: string): PostModel {
       .replace(/&#39;/g, "'")
       .replace(/\s+/g, " ")
       .trim()
-      // Strip the "— Author (@user) date" footer that oEmbed adds
-      .replace(/— .*$/, "")
+      .replace(/— .*$/, "") // strip the "— Author (@user) date" footer
       .trim();
   }
   const authorName = d.author_name || "Unknown";
-  const usernameMatch = /twitter\.com\/([^/]+)$/i.exec(d.author_url || "") ||
+  const usernameMatch =
+    /twitter\.com\/([^/]+)$/i.exec(d.author_url || "") ||
     /x\.com\/([^/]+)$/i.exec(d.author_url || "");
   const username = usernameMatch?.[1] || authorName;
   return {
@@ -279,7 +386,10 @@ export function normalizeOEmbed(raw: unknown, postId: string): PostModel {
   };
 }
 
-export function deriveLabels(post: PostModel): { timeLabel: string; dateLabel: string } {
+export function deriveLabels(post: PostModel): {
+  timeLabel: string;
+  dateLabel: string;
+} {
   return {
     timeLabel: formatTimeLabel(post.createdAt),
     dateLabel: formatDateLabel(post.createdAt),

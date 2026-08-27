@@ -1,0 +1,266 @@
+/**
+ * x.com HTML scraper — fetches full tweet text for note tweets (long-form posts)
+ * and reconstructs conversation threads.
+ *
+ * WHY THIS EXISTS:
+ *   The syndication endpoint (cdn.syndication.twimg.com) truncates note tweets
+ *   to ~280 chars and returns `note_tweet: { id }` without the `text` subfield.
+ *   The full text is only available by scraping the x.com HTML page.
+ *
+ * WHAT THIS DOES:
+ *   1. Fetches `https://x.com/{username}/status/{id}` with a browser User-Agent.
+ *   2. Parses the HTML to extract:
+ *      - Full tweet text (from the main <article> element)
+ *      - Quoted tweet's full text (from the embedded quote <article>, if present)
+ *      - All conversation articles with author info (for thread reconstruction)
+ *   3. Returns structured data the normalizer can merge with syndication data.
+ *
+ * RATE LIMIT:
+ *   10 req/min (separate from the main 60 req/min syndication limit).
+ */
+
+const SCRAPE_RATE_LIMIT_WINDOW_MS = 60_000;
+const SCRAPE_RATE_LIMIT_MAX = 10;
+const scrapeLog: { at: number }[] = [];
+
+function scrapeRateLimitOk(): boolean {
+  const now = Date.now();
+  while (scrapeLog.length > 0 && now - scrapeLog[0].at > SCRAPE_RATE_LIMIT_WINDOW_MS) {
+    scrapeLog.shift();
+  }
+  if (scrapeLog.length >= SCRAPE_RATE_LIMIT_MAX) return false;
+  scrapeLog.push({ at: now });
+  return true;
+}
+
+export type ScrapedArticle = {
+  authorUsername: string;
+  authorName?: string;
+  authorAvatarUrl?: string;
+  text: string;
+  createdAt?: string; // ISO 8601
+  isMain: boolean;
+};
+
+export type ScrapeResult = {
+  /** All articles found on the page (main tweet + quoted tweet + replies). */
+  articles: ScrapedArticle[];
+  /** Convenience: the main tweet's full text. */
+  mainText: string;
+  /** Convenience: the quoted tweet's full text (if found). */
+  quotedText?: string;
+  /** Articles from the same author as the main tweet (thread posts). */
+  sameAuthorArticles: ScrapedArticle[];
+};
+
+const BROWSER_UA =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+
+function decodeEntities(s: string): string {
+  return s
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&#39;/g, "'")
+    .replace(/&apos;/g, "'")
+    .replace(/&#x27;/g, "'")
+    .replace(/&mdash;/g, "—")
+    .replace(/&ndash;/g, "–")
+    .replace(/&hellip;/g, "…")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&#x2F;/g, "/")
+    .replace(/&#47;/g, "/");
+}
+
+async function fetchXComHtml(username: string, id: string): Promise<string | null> {
+  if (!scrapeRateLimitOk()) {
+    console.warn("[x.com scraper] rate limited — skipping");
+    return null;
+  }
+  const url = `https://x.com/${username}/status/${id}`;
+  try {
+    const res = await fetch(url, {
+      headers: {
+        "User-Agent": BROWSER_UA,
+        Accept: "text/html,application/xhtml+xml",
+        "Accept-Language": "en-US,en;q=0.9",
+      },
+      redirect: "follow",
+    });
+    if (!res.ok) {
+      console.warn(`[x.com scraper] HTTP ${res.status} for ${url}`);
+      return null;
+    }
+    return await res.text();
+  } catch (e: any) {
+    console.warn(`[x.com scraper] error: ${e.message}`);
+    return null;
+  }
+}
+
+/**
+ * Extract the text content of a span element, handling nested spans.
+ * Twitter wraps @mentions, #hashtags, and URLs in nested <span> or <a> tags
+ * inside the tweet body span. We need to extract the full text including
+ * these nested elements.
+ */
+function extractSpanText(html: string, startIdx: number): string {
+  let depth = 1;
+  let i = startIdx;
+  const parts: string[] = [];
+  while (i < html.length && depth > 0) {
+    const nextOpen = html.indexOf("<span", i);
+    const nextClose = html.indexOf("</span>", i);
+    if (nextClose === -1) break;
+    if (nextOpen !== -1 && nextOpen < nextClose) {
+      parts.push(html.substring(i, nextOpen));
+      const openTagEnd = html.indexOf(">", nextOpen);
+      if (openTagEnd === -1) break;
+      depth++;
+      i = openTagEnd + 1;
+    } else {
+      parts.push(html.substring(i, nextClose));
+      depth--;
+      i = nextClose + "</span>".length;
+    }
+  }
+  return parts.join("").replace(/<[^>]+>/g, "");
+}
+
+/**
+ * Parse all <article> elements from the x.com HTML.
+ * Each article is a tweet in the conversation (main tweet, quoted tweet, or reply).
+ */
+function parseArticles(html: string): ScrapedArticle[] {
+  const articles: ScrapedArticle[] = [];
+  const articleRe = /<article[^>]*>([\s\S]*?)<\/article>/gi;
+  let m: RegExpExecArray | null;
+
+  while ((m = articleRe.exec(html)) !== null) {
+    const articleHtml = m[1];
+
+    // Extract author username from the first href="/{username}" link.
+    // Twitter renders the avatar as a link to the user's profile.
+    const userMatch = articleHtml.match(
+      /href="\/([A-Za-z0-9_]{1,15})"/
+    );
+    const authorUsername = userMatch?.[1] || "";
+
+    // Extract the tweet body — longest whitespace-pre-wrap span in this article.
+    const spanRe = /<span[^>]*class="[^"]*whitespace-pre-wrap[^"]*"[^>]*>/gi;
+    let spanM: RegExpExecArray | null;
+    const spans: string[] = [];
+    while ((spanM = spanRe.exec(articleHtml)) !== null) {
+      const text = extractSpanText(articleHtml, spanM.index + spanM[0].length);
+      const decoded = decodeEntities(text).trim();
+      if (decoded.length > 0) spans.push(decoded);
+    }
+    spans.sort((a, b) => b.length - a.length);
+    const text = spans[0] || "";
+
+    // Extract timestamp.
+    const timeMatch = articleHtml.match(
+      /<time[^>]*datetime="([^"]+)"[^>]*>/
+    );
+    const createdAt = timeMatch?.[1];
+
+    // Extract avatar URL.
+    const avatarMatch = articleHtml.match(
+      /https:\/\/pbs\.twimg\.com\/profile_images\/[^"?\s]+/
+    );
+    const authorAvatarUrl = avatarMatch?.[0]?.replace(
+      /_(normal|mini|bigger)\./,
+      "_400x400."
+    );
+
+    // Extract display name (from og:title or from the article's first bold text).
+    let authorName: string | undefined;
+    const nameMatch = articleHtml.match(
+      /class="[^"]*font-bold[^"]*"[^>]*>([^<]+)</
+    );
+    if (nameMatch) {
+      authorName = decodeEntities(nameMatch[1].trim());
+    }
+
+    if (text && authorUsername) {
+      articles.push({
+        authorUsername,
+        authorName,
+        authorAvatarUrl,
+        text,
+        createdAt,
+        isMain: false, // set later
+      });
+    }
+  }
+
+  // Deduplicate by (authorUsername, text) — Twitter renders the main tweet
+  // multiple times (schema.org markup + visible tweet body).
+  const seen = new Set<string>();
+  const deduped: ScrapedArticle[] = [];
+  for (const a of articles) {
+    const key = `${a.authorUsername}:${a.text.substring(0, 100)}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    deduped.push(a);
+  }
+
+  // Mark the first article (by position in the HTML) as the main tweet.
+  if (deduped.length > 0) {
+    deduped[0].isMain = true;
+  }
+
+  return deduped;
+}
+
+/**
+ * Scrape the x.com HTML page for a tweet.
+ * Returns all articles found, plus convenience fields for the main text,
+ * quoted text, and same-author articles (for thread reconstruction).
+ */
+export async function scrapeXTweet(
+  username: string,
+  id: string
+): Promise<ScrapeResult | null> {
+  const html = await fetchXComHtml(username, id);
+  if (!html) return null;
+
+  const articles = parseArticles(html);
+  if (articles.length === 0) return null;
+
+  const mainArticle = articles[0];
+  const mainText = mainArticle.text;
+
+  // Find the quoted tweet — it's an article by a DIFFERENT author that appears
+  // early in the page (right after the main tweet).
+  const quotedArticle = articles.find(
+    (a, i) => i > 0 && a.authorUsername !== mainArticle.authorUsername
+  );
+  const quotedText = quotedArticle?.text;
+
+  // Same-author articles = thread posts (excluding the main tweet).
+  const sameAuthorArticles = articles.filter(
+    (a) => a.authorUsername === mainArticle.authorUsername && !a.isMain
+  );
+
+  return {
+    articles,
+    mainText,
+    quotedText,
+    sameAuthorArticles,
+  };
+}
+
+/**
+ * Scrape just the full text of a note tweet (when syndication returns
+ * `note_tweet: { id }` without the text).
+ */
+export async function scrapeFullTweetText(
+  username: string,
+  id: string
+): Promise<string | null> {
+  const result = await scrapeXTweet(username, id);
+  if (!result) return null;
+  return result.mainText;
+}

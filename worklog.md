@@ -375,3 +375,66 @@ Stage Summary:
 - Card theme fully decoupled from page chrome
 - Logo aligned horizontally with display-name row (not floating above)
 - Lint clean, dev server compiles without errors, verified via Agent Browser
+
+---
+Task ID: 6
+Agent: main (super-z)
+Task: Fix truncated tweet text + missing quoted tweets — implement merged fetch fidelity plan (syndication with proper token+features, x.com scraping for note tweets, quoted-post as first-class object, defensive schema, regression fixtures, UI-layer audit).
+
+Work Log:
+- Phase 1 — Diagnostic:
+  * Wrote scripts/diagnose-fetch.ts to test syndication with react-tweet's exact token + features algorithm
+  * Tested 4 real tweets: short control, long note tweet, quote tweet, media tweet
+  * CONFIRMED: note_tweet field is present on long tweets but only contains {id} — .text is MISSING. The syndication endpoint truncates note tweets to ~280 chars regardless of features param.
+  * CONFIRMED: quoted_tweet field IS present for quote tweets, with full structure (text, mediaDetails, photos, user, entities)
+  * CONFIRMED: mediaDetails is the canonical media array (not extended_entities.media)
+  * UI audit: no -webkit-line-clamp, no property name mismatches, .slice() calls are on regex parsing (not truncation), overflow:hidden is on card/media containers (not text)
+
+- Phase 2 — Fetch pipeline rewrite:
+  * Created src/lib/fetch/schema.ts with permissive Zod schema (every field optional, .passthrough() to allow unknown keys, safeParse to never throw)
+  * Created src/lib/fetch/xcom-scraper.ts — scrapes x.com HTML page for full note tweet text. Parses <article> elements, extracts author username from href="/{user}", extracts tweet body from longest whitespace-pre-wrap span, handles nested span entities (@mentions etc.), decodes HTML entities, rate-limited to 10 req/min
+  * Rewrote src/lib/fetch/normalize.ts with:
+    - chooseFullText(raw) — picks longest candidate from [note_tweet.text, full_text, text], logs which source was used
+    - normalizeMedia(raw) — uses mediaDetails (canonical), fallback to photos, sorts video variants by bitrate (highest first)
+    - resolveVerifiedVariant(user) — maps verified_type="Business"→gold, "Government"→gray, is_blue_verified→blue
+    - normalizeQuotedPost(raw) — recursively normalizes raw.quoted_tweet (the bug fix: this was being skipped before)
+    - normalizeEntities(raw) — extracts mentions/hashtags/URLs/cashtags
+    - normalizeCard(raw) — extracts link unfurl data
+  * Rewrote src/app/api/fetch-post/route.ts with three-tier pipeline:
+    - Tier 1: fetchSyndicationRaw() with proper token + features
+    - Tier 2: if note_tweet present but .text missing → scrapeFullTweetText() from x.com
+    - Tier 2b: if quoted_tweet absent but URL entity points at status → fetch quoted independently (recursion cap: 2 levels)
+    - Tier 2c: if in_reply_to present → fetch parent (uses embedded raw.parent if available)
+    - Tier 2d: if self_thread or conversation_count > 1 → scrape x.com for same-author thread posts, sort by timestamp, cap at 25
+    - Tier 3: oEmbed fallback (author + text only)
+    - "unavailable" placeholder for failed quote fetches (never silent drop)
+
+- Phase 3 — Defensive schema:
+  * Permissive Zod schema in schema.ts — every field optional/nullable
+  * parseRawTweet() uses safeParse, never throws, returns null only for tombstone/empty
+  * Individual field fallbacks — one missing field degrades only that piece
+
+- Phase 4 — UI-layer audit:
+  * Ran diagnostic script — confirmed no -webkit-line-clamp anywhere
+  * Confirmed .slice() calls in tweet-text.tsx and sanitize.ts are regex parsing (not truncation)
+  * Confirmed overflow:hidden only on card/media/avatar containers (not text)
+  * Confirmed property names match: PostCard checks c.quotedPost and state.post.threadPosts
+
+- Phase 5 — Regression fixtures:
+  * Wrote scripts/capture-fixtures.ts — captures raw syndication JSON for 6 test cases
+  * Committed 6 fixtures to tests/fixtures/: short control, long note tweet, quote tweet, quote with media, multiple photos, regular medium
+  * Wrote tests/regression.test.ts — runs normalizer against all fixtures, 31 assertions, all pass
+  * Any future change that breaks a fixture = shipped bug
+
+- Phase 6 — End-to-end verification:
+  * Tested @naveen note tweet (715 chars) via browser — full text visible, ending with "long since become commonplace."
+  * Tested @NASA quote tweet — main text + nested quoted card with author/text/image, NASA's gray government badge
+  * All regression tests pass (31/31)
+  * Lint clean (0 errors, 0 warnings)
+
+Stage Summary:
+- Root cause confirmed: syndication truncates note tweets (note_tweet.text is missing), and the old normalizer wasn't reading raw.quoted_tweet
+- Fix: three-tier pipeline (syndication → x.com scrape → oEmbed) with proper token+features, recursive quoted-post normalization, defensive schema, regression fixtures
+- All 7 plan items implemented: full-text extraction (longest candidate + scrape fallback), quoted-post as first-class object, media via mediaDetails, defensive schema, UI audit, regression fixtures, end-to-end verification
+- The "unavailable" placeholder ensures failed quote fetches are visible (never silently dropped)
+- Logging shows which text candidate was used per fetch — enables future debugging

@@ -1,0 +1,360 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 35,
+  "lang": "en",
+  "created_at": "2026-08-14T17:43:57.000Z",
+  "display_text_range": [
+    0,
+    276
+  ],
+  "entities": {},
+  "id_str": "2088320737413333446",
+  "text": "\"All the items in this room were once out of reach; some not yet invented, others too rare or costly for the vast majority of people. Today, most of us lucky enough to live with them walk past without a second thought. It is to humanity’s credit that we remain restless in the",
+  "user": {
+    "id_str": "5215",
+    "name": "naveen.com",
+    "screen_name": "naveen",
+    "is_blue_verified": true,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/768175779008155648/Q_gua_sg_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2088320737413333446"
+    ],
+    "editable_until_msecs": "1786733037000",
+    "edits_remaining": "5",
+    "is_edit_eligible": true
+  },
+  "conversation_count": 1,
+  "news_action_type": "conversation",
+  "card": {
+    "card_platform": {
+      "platform": {
+        "audience": {
+          "name": "production"
+        },
+        "device": {
+          "name": "iPhone",
+          "version": "13"
+        }
+      }
+    },
+    "name": "summary_large_image",
+    "url": "https://t.co/r4xMOQwWMa",
+    "binding_values": {
+      "photo_image_full_size_large": {
+        "image_value": {
+          "alt": "An editorial illustration of a modern apartment with everyday objects including a speaker, lamp, books, refrigerator, faucet, medicine cabinet, washing machine, and bicycle.",
+          "height": 419,
+          "url": "https://pbs.twimg.com/card_img/2090856361894780928/fpwUKjv0?format=jpg&name=800x419",
+          "width": 800
+        },
+        "type": "IMAGE"
+      },
+      "thumbnail_image": {
+        "image_value": {
+          "alt": "An editorial illustration of a modern apartment with everyday objects including a speaker, lamp, books, refrigerator, faucet, medicine cabinet, washing machine, and bicycle.",
+          "height": 150,
+          "url": "https://pbs.twimg.com/card_img/2090856361894780928/fpwUKjv0?format=jpg&name=280x150",
+          "width": 267
+        },
+        "type": "IMAGE"
+      },
+      "description": {
+        "string_value": "A walk through a modern apartment, through the eyes of the people for whom everything in it was new.",
+        "type": "STRING"
+      },
+      "domain": {
+        "string_value": "ordinaryabundance.com",
+        "type": "STRING"
+      },
+      "thumbnail_image_large": {
+        "image_value": {
+          "alt": "An editorial illustration of a modern apartment with everyday objects including a speaker, lamp, books, refrigerator, faucet, medicine cabinet, washing machine, and bicycle.",
+          "height": 320,
+          "url": "https://pbs.twimg.com/card_img/2090856361894780928/fpwUKjv0?format=jpg&name=800x320_1",
+          "width": 569
+        },
+        "type": "IMAGE"
+      },
+      "summary_photo_image_small": {
+        "image_value": {
+          "alt": "An editorial illustration of a modern apartment with everyday objects including a speaker, lamp, books, refrigerator, faucet, medicine cabinet, washing machine, and bicycle.",
+          "height": 202,
+          "url": "https://pbs.twimg.com/card_img/2090856361894780928/fpwUKjv0?format=jpg&name=386x202",
+          "width": 386
+        },
+        "type": "IMAGE"
+      },
+      "thumbnail_image_original": {
+        "image_value": {
+          "alt": "An editorial illustration of a modern apartment with everyday objects including a speaker, lamp, books, refrigerator, faucet, medicine cabinet, washing machine, and bicycle.",
+          "height": 941,
+          "url": "https://pbs.twimg.com/card_img/2090856361894780928/fpwUKjv0?format=jpg&name=orig",
+          "width": 1672
+        },
+        "type": "IMAGE"
+      },
+      "photo_image_full_size_small": {
+        "image_value": {
+          "alt": "An editorial illustration of a modern apartment with everyday objects including a speaker, lamp, books, refrigerator, faucet, medicine cabinet, washing machine, and bicycle.",
+          "height": 202,
+          "url": "https://pbs.twimg.com/card_img/2090856361894780928/fpwUKjv0?format=jpg&name=386x202",
+          "width": 386
+        },
+        "type": "IMAGE"
+      },
+      "summary_photo_image_large": {
+        "image_value": {
+          "alt": "An editorial illustration of a modern apartment with everyday objects including a speaker, lamp, books, refrigerator, faucet, medicine cabinet, washing machine, and bicycle.",
+          "height": 419,
+          "url": "https://pbs.twimg.com/card_img/2090856361894780928/fpwUKjv0?format=jpg&name=800x419",
+          "width": 800
+        },
+        "type": "IMAGE"
+      },
+      "thumbnail_image_small": {
+        "image_value": {
+          "alt": "An editorial illustration of a modern apartment with everyday objects including a speaker, lamp, books, refrigerator, faucet, medicine cabinet, washing machine, and bicycle.",
+          "height": 81,
+          "url": "https://pbs.twimg.com/card_img/2090856361894780928/fpwUKjv0?format=jpg&name=144x144",
+          "width": 144
+        },
+        "type": "IMAGE"
+      },
+      "thumbnail_image_x_large": {
+        "image_value": {
+          "alt": "An editorial illustration of a modern apartment with everyday objects including a speaker, lamp, books, refrigerator, faucet, medicine cabinet, washing machine, and bicycle.",
+          "height": 941,
+          "url": "https://pbs.twimg.com/card_img/2090856361894780928/fpwUKjv0?format=png&name=2048x2048_2_exp",
+          "width": 1672
+        },
+        "type": "IMAGE"
+      },
+      "photo_image_full_size_original": {
+        "image_value": {
+          "alt": "An editorial illustration of a modern apartment with everyday objects including a speaker, lamp, books, refrigerator, faucet, medicine cabinet, washing machine, and bicycle.",
+          "height": 941,
+          "url": "https://pbs.twimg.com/card_img/2090856361894780928/fpwUKjv0?format=jpg&name=orig",
+          "width": 1672
+        },
+        "type": "IMAGE"
+      },
+      "photo_image_full_size_alt_text": {
+        "string_value": "An editorial illustration of a modern apartment with everyday objects including a speaker, lamp, books, refrigerator, faucet, medicine cabinet, washing machine, and bicycle.",
+        "type": "STRING"
+      },
+      "vanity_url": {
+        "scribe_key": "vanity_url",
+        "string_value": "ordinaryabundance.com",
+        "type": "STRING"
+      },
+      "photo_image_full_size": {
+        "image_value": {
+          "alt": "An editorial illustration of a modern apartment with everyday objects including a speaker, lamp, books, refrigerator, faucet, medicine cabinet, washing machine, and bicycle.",
+          "height": 314,
+          "url": "https://pbs.twimg.com/card_img/2090856361894780928/fpwUKjv0?format=jpg&name=600x314",
+          "width": 600
+        },
+        "type": "IMAGE"
+      },
+      "summary_photo_image_alt_text": {
+        "string_value": "An editorial illustration of a modern apartment with everyday objects including a speaker, lamp, books, refrigerator, faucet, medicine cabinet, washing machine, and bicycle.",
+        "type": "STRING"
+      },
+      "thumbnail_image_color": {
+        "image_color_value": {
+          "palette": [
+            {
+              "percentage": 55.58,
+              "rgb": {
+                "blue": 176,
+                "green": 206,
+                "red": 226
+              }
+            },
+            {
+              "percentage": 12.59,
+              "rgb": {
+                "blue": 86,
+                "green": 110,
+                "red": 122
+              }
+            },
+            {
+              "percentage": 11.74,
+              "rgb": {
+                "blue": 89,
+                "green": 67,
+                "red": 23
+              }
+            },
+            {
+              "percentage": 9.59,
+              "rgb": {
+                "blue": 38,
+                "green": 69,
+                "red": 126
+              }
+            },
+            {
+              "percentage": 2.83,
+              "rgb": {
+                "blue": 112,
+                "green": 168,
+                "red": 209
+              }
+            }
+          ]
+        },
+        "type": "IMAGE_COLOR"
+      },
+      "title": {
+        "string_value": "Ordinary Abundance",
+        "type": "STRING"
+      },
+      "summary_photo_image_color": {
+        "image_color_value": {
+          "palette": [
+            {
+              "percentage": 55.58,
+              "rgb": {
+                "blue": 176,
+                "green": 206,
+                "red": 226
+              }
+            },
+            {
+              "percentage": 12.59,
+              "rgb": {
+                "blue": 86,
+                "green": 110,
+                "red": 122
+              }
+            },
+            {
+              "percentage": 11.74,
+              "rgb": {
+                "blue": 89,
+                "green": 67,
+                "red": 23
+              }
+            },
+            {
+              "percentage": 9.59,
+              "rgb": {
+                "blue": 38,
+                "green": 69,
+                "red": 126
+              }
+            },
+            {
+              "percentage": 2.83,
+              "rgb": {
+                "blue": 112,
+                "green": 168,
+                "red": 209
+              }
+            }
+          ]
+        },
+        "type": "IMAGE_COLOR"
+      },
+      "summary_photo_image_x_large": {
+        "image_value": {
+          "alt": "An editorial illustration of a modern apartment with everyday objects including a speaker, lamp, books, refrigerator, faucet, medicine cabinet, washing machine, and bicycle.",
+          "height": 941,
+          "url": "https://pbs.twimg.com/card_img/2090856361894780928/fpwUKjv0?format=png&name=2048x2048_2_exp",
+          "width": 1672
+        },
+        "type": "IMAGE"
+      },
+      "summary_photo_image": {
+        "image_value": {
+          "alt": "An editorial illustration of a modern apartment with everyday objects including a speaker, lamp, books, refrigerator, faucet, medicine cabinet, washing machine, and bicycle.",
+          "height": 314,
+          "url": "https://pbs.twimg.com/card_img/2090856361894780928/fpwUKjv0?format=jpg&name=600x314",
+          "width": 600
+        },
+        "type": "IMAGE"
+      },
+      "photo_image_full_size_color": {
+        "image_color_value": {
+          "palette": [
+            {
+              "percentage": 55.58,
+              "rgb": {
+                "blue": 176,
+                "green": 206,
+                "red": 226
+              }
+            },
+            {
+              "percentage": 12.59,
+              "rgb": {
+                "blue": 86,
+                "green": 110,
+                "red": 122
+              }
+            },
+            {
+              "percentage": 11.74,
+              "rgb": {
+                "blue": 89,
+                "green": 67,
+                "red": 23
+              }
+            },
+            {
+              "percentage": 9.59,
+              "rgb": {
+                "blue": 38,
+                "green": 69,
+                "red": 126
+              }
+            },
+            {
+              "percentage": 2.83,
+              "rgb": {
+                "blue": 112,
+                "green": 168,
+                "red": 209
+              }
+            }
+          ]
+        },
+        "type": "IMAGE_COLOR"
+      },
+      "photo_image_full_size_x_large": {
+        "image_value": {
+          "alt": "An editorial illustration of a modern apartment with everyday objects including a speaker, lamp, books, refrigerator, faucet, medicine cabinet, washing machine, and bicycle.",
+          "height": 941,
+          "url": "https://pbs.twimg.com/card_img/2090856361894780928/fpwUKjv0?format=png&name=2048x2048_2_exp",
+          "width": 1672
+        },
+        "type": "IMAGE"
+      },
+      "card_url": {
+        "scribe_key": "card_url",
+        "string_value": "https://t.co/r4xMOQwWMa",
+        "type": "STRING"
+      },
+      "summary_photo_image_original": {
+        "image_value": {
+          "alt": "An editorial illustration of a modern apartment with everyday objects including a speaker, lamp, books, refrigerator, faucet, medicine cabinet, washing machine, and bicycle.",
+          "height": 941,
+          "url": "https://pbs.twimg.com/card_img/2090856361894780928/fpwUKjv0?format=jpg&name=orig",
+          "width": 1672
+        },
+        "type": "IMAGE"
+      }
+    }
+  },
+  "isEdited": false,
+  "isStaleEdit": false,
+  "note_tweet": {
+    "id": "Tm90ZVR3ZWV0UmVzdWx0czoyMDg4MzIwNzM3Mjc5MTkzMDg4"
+  }
+}

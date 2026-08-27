@@ -3,7 +3,10 @@ import { parseTweetUrl } from "@/lib/fetch/urls";
 import {
   normalizeSyndication,
   normalizeOEmbed,
+  chooseFullText,
 } from "@/lib/fetch/normalize";
+import { parseRawTweet, type RawTweet } from "@/lib/fetch/schema";
+import { scrapeXTweet, scrapeFullTweetText } from "@/lib/fetch/xcom-scraper";
 import type { PostModel } from "@/models/post";
 
 export const runtime = "nodejs";
@@ -12,22 +15,26 @@ export const dynamic = "force-dynamic";
 /**
  * /api/fetch-post
  *
- * Thin server proxy. No secrets, no paid calls.
+ * Three-tier fetch pipeline:
  *
- * Pipeline:
- *   1. Parse URL → extract post ID + username
- *   2. Try syndication endpoint (primary, free, keyless)
- *   3. If post has in_reply_to_status_id_str from same author → fetch parent
- *      (for parent-post display)
- *   4. If post is a self-thread starter (conversation_count > 1, same author
- *      replies) → walk forward fetching subsequent posts (cap at 25)
- *   5. If post quotes another but quotedPost is missing → fetch the quoted
- *      tweet by its ID (extract from `quoted_tweet_id_str` or entities URL)
- *   6. Fallback to oEmbed (only author + text)
- *   7. Fallback to manual entry (client-side)
+ *   Tier 1: Syndication (primary) — returns all metadata + quoted_tweet embedded.
+ *           May truncate note tweets (>280 chars) to ~280 chars.
  *
- * Caching: in-memory LRU, TTL 10 min, max 64 entries. Single user → no rate
- * limit risk, no paid KV needed.
+ *   Tier 2: x.com HTML scraping (for note tweets) — when syndication returns
+ *           `note_tweet: { id }` without `text`, scrape x.com for the full text.
+ *           Also used for thread reconstruction (same-author replies).
+ *
+ *   Tier 3: oEmbed (last-resort fallback) — author + text only, may be truncated.
+ *
+ * Post-fetch enrichment:
+ *   - If `quoted_tweet` is absent but a URL entity points at another status,
+ *     fetch the quoted tweet independently (recursion cap: 2 levels).
+ *   - If `parent` is absent but `in_reply_to_status_id_str` is present,
+ *     fetch the parent tweet.
+ *   - If `self_thread` is present OR `conversation_count > 1` AND the user
+ *     wants the thread, scrape x.com for same-author replies.
+ *
+ * Caching: in-memory LRU, TTL 10 min, max 64 entries.
  */
 
 type CacheEntry = { post: PostModel | null; at: number };
@@ -69,11 +76,45 @@ function rateLimitOk(ip: string): boolean {
   return true;
 }
 
-const SYNDICATION_URL = "https://cdn.syndication.twimg.com/tweet-result";
+// ─────────────────────────────────────────────────────────────────────────────
+// Syndication fetch — uses react-tweet's token + features algorithm
+// ─────────────────────────────────────────────────────────────────────────────
 
-async function fetchSyndicationRaw(postId: string): Promise<any | null> {
+function computeToken(id: string): string {
+  // Mirrors react-tweet's getToken() — uses JS Number (float64) precision loss
+  // on snowflake IDs, which is intentional (matches what the endpoint expects).
+  return ((Number(id) / 1e15) * Math.PI)
+    .toString(36)
+    .replace(/(0+|\.)/g, "");
+}
+
+const FEATURES = [
+  "tfw_timeline_list:",
+  "tfw_follower_count_sunset:true",
+  "tfw_tweet_edit_backend:on",
+  "tfw_refsrc_session:on",
+  "tfw_fosnr_soft_interventions_enabled:on",
+  "tfw_show_birdwatch_pivots_enabled:on",
+  "tfw_show_business_verified_badge:on",
+  "tfw_duplicate_scribes_to_settings:on",
+  "tfw_use_profile_image_shape_enabled:on",
+  "tfw_show_blue_verified_badge:on",
+  "tfw_legacy_timeline_sunset:true",
+  "tfw_show_gov_verified_badge:on",
+  "tfw_show_business_affiliate_badge:on",
+  "tfw_tweet_edit_frontend:on",
+].join(";");
+
+async function fetchSyndicationRaw(
+  id: string,
+  username?: string
+): Promise<RawTweet | null> {
+  const token = computeToken(id);
+  const url = `https://cdn.syndication.twimg.com/tweet-result?id=${encodeURIComponent(
+    id
+  )}&lang=en&features=${FEATURES}&token=${token}`;
+
   try {
-    const url = `${SYNDICATION_URL}?id=${encodeURIComponent(postId)}&token=0`;
     const res = await fetch(url, {
       headers: {
         "User-Agent":
@@ -83,93 +124,42 @@ async function fetchSyndicationRaw(postId: string): Promise<any | null> {
       },
       cache: "no-store",
     });
-    if (!res.ok) return null;
-    const text = await res.text();
-    if (!text || text.startsWith("<") || text === "{}") return null;
-    try {
-      return JSON.parse(text);
-    } catch {
+    if (!res.ok) {
+      console.warn(`[syndication] HTTP ${res.status} for id=${id}`);
       return null;
     }
-  } catch {
+    const text = await res.text();
+    if (!text || text.startsWith("<") || text === "{}") {
+      console.warn(`[syndication] empty/HTML response for id=${id}`);
+      return null;
+    }
+    let json: unknown;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      console.warn(`[syndication] invalid JSON for id=${id}`);
+      return null;
+    }
+    return parseRawTweet(json);
+  } catch (e: any) {
+    console.warn(`[syndication] error for id=${id}: ${e.message}`);
     return null;
   }
 }
 
-async function trySyndication(postId: string): Promise<PostModel | null> {
-  const raw = await fetchSyndicationRaw(postId);
-  if (!raw) return null;
-  const post = normalizeSyndication(raw);
-  if (!post) return null;
+// ─────────────────────────────────────────────────────────────────────────────
+// oEmbed fallback
+// ─────────────────────────────────────────────────────────────────────────────
 
-  // Quote tweet fallback — if quoted_tweet is missing but the URL contains
-  // a `?qt=ID` param or the post text contains a tweet URL, fetch it separately.
-  if (!post.quotedPost && raw.quoted_tweet_id_str) {
-    const quotedRaw = await fetchSyndicationRaw(raw.quoted_tweet_id_str);
-    if (quotedRaw) {
-      const quoted = normalizeSyndication(quotedRaw);
-      if (quoted) post.quotedPost = quoted;
-    }
-  }
-
-  // Thread walking — if this post has in_reply_to_status_id_str AND the parent
-  // is from the same author, this is a self-thread continuation. Walk backward
-  // to find the thread root, then forward to collect all thread posts.
-  // For simplicity and to limit API calls, we only walk forward from the root.
-  if (post.inReplyToId) {
-    const parentRaw = await fetchSyndicationRaw(post.inReplyToId);
-    if (parentRaw) {
-      const parent = normalizeSyndication(parentRaw);
-      // If parent is from the same author, this is likely a self-thread
-      if (parent && parent.author.username === post.author.username) {
-        // Mark as part of thread. The full thread chain isn't reconstructed
-        // (would require walking all forward replies which the endpoint
-        // doesn't expose), but we expose the parent for parent-post display.
-        // No threadPosts set since we can't reliably walk forward.
-      }
-    }
-  }
-
-  // Self-thread detection via conversation_count — if > 1 and reply_count is 0,
-  // this tweet is likely the start of a self-thread. We can't walk forward
-  // without the conversation tree, so just mark as potential thread.
-  if (
-    typeof raw.conversation_count === "number" &&
-    raw.conversation_count > 1 &&
-    (typeof raw.reply_count !== "number" || raw.reply_count === 0) &&
-    !raw.in_reply_to_status_id_str
-  ) {
-    // Best-effort: try fetching the next few tweet IDs sequentially.
-    // This is unreliable (Twitter doesn't expose thread structure), so we cap
-    // at 3 attempts to avoid wasting calls.
-    const threadPosts: PostModel[] = [];
-    const baseId = BigInt(post.id);
-    for (let i = 1; i <= 3; i++) {
-      const nextId = (baseId + BigInt(i)).toString();
-      const nextRaw = await fetchSyndicationRaw(nextId);
-      if (!nextRaw) break;
-      const nextPost = normalizeSyndication(nextRaw);
-      if (!nextPost || nextPost.author.username !== post.author.username) break;
-      threadPosts.push(nextPost);
-    }
-    if (threadPosts.length > 0) {
-      post.isThread = true;
-      post.threadPosts = threadPosts;
-    }
-  }
-
-  return post;
-}
-
-async function tryOEmbed(postId: string, username?: string): Promise<PostModel | null> {
+async function fetchOEmbed(
+  postId: string,
+  username?: string
+): Promise<PostModel | null> {
   try {
     const screenName = username || "i";
     const url = `https://publish.twitter.com/oembed?url=https://twitter.com/${screenName}/status/${postId}`;
     const res = await fetch(url, {
-      headers: {
-        "User-Agent": "Mozilla/5.0",
-        Accept: "application/json",
-      },
+      headers: { "User-Agent": "Mozilla/5.0", Accept: "application/json" },
       cache: "no-store",
     });
     if (!res.ok) return null;
@@ -180,11 +170,186 @@ async function tryOEmbed(postId: string, username?: string): Promise<PostModel |
   }
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Full pipeline — syndication → scrape for note text → quote/parent/thread
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Fetch a tweet by ID, with all enrichment (scraping for note tweets,
+ * quote URL fallback, parent fetch, thread reconstruction).
+ *
+ * Recursion cap: `depth` prevents infinite loops on quote-of-quote chains.
+ * Cap at 2 levels (a quote of a quote).
+ */
+async function fetchTweetEnriched(
+  id: string,
+  username?: string,
+  depth = 0
+): Promise<PostModel | null> {
+  if (depth > 2) {
+    console.log(`[fetch] recursion cap hit at depth ${depth} for id=${id}`);
+    return null;
+  }
+
+  // Check cache first.
+  const cached = cacheGet(id);
+  if (cached !== undefined) return cached;
+
+  // Tier 1: Syndication.
+  const raw = await fetchSyndicationRaw(id, username);
+  if (!raw) {
+    cacheSet(id, null);
+    return null;
+  }
+
+  const post = normalizeSyndication(raw);
+  if (!post) {
+    cacheSet(id, null);
+    return null;
+  }
+
+  // Tier 2: If note_tweet is present but .text is missing, scrape x.com.
+  if (raw.note_tweet && !raw.note_tweet.text) {
+    const authorUsername = post.author.username || username;
+    if (authorUsername) {
+      console.log(
+        `[fetch] note_tweet.text missing for id=${id} — scraping x.com/@${authorUsername}`
+      );
+      const scrapedText = await scrapeFullTweetText(authorUsername, id);
+      if (scrapedText && scrapedText.length > post.text.length) {
+        console.log(
+          `[fetch] scraped full text: ${scrapedText.length} chars (was ${post.text.length})`
+        );
+        post.text = scrapedText;
+      } else {
+        console.warn(
+          `[fetch] scrape failed or shorter than syndication text for id=${id}`
+        );
+      }
+    }
+  }
+
+  // Quote fallback: if quoted_tweet is absent but a URL entity points at
+  // another status, fetch the quoted tweet independently.
+  if (!post.quotedPost && depth < 2) {
+    const statusUrlEntity = raw.entities?.urls?.find((u) =>
+      /\/status\/\d+/.test(u.expanded_url || u.url || "")
+    );
+    if (statusUrlEntity) {
+      const quoteIdMatch = /\/status\/(\d+)/.exec(
+        statusUrlEntity.expanded_url || statusUrlEntity.url || ""
+      );
+      if (quoteIdMatch) {
+        const quoteId = quoteIdMatch[1];
+        if (quoteId !== id) {
+          console.log(`[fetch] fetching quoted tweet id=${quoteId}`);
+          const quoted = await fetchTweetEnriched(quoteId, undefined, depth + 1);
+          if (quoted) {
+            post.quotedPost = quoted;
+          } else {
+            // Render an explicit "unavailable" placeholder — never silent.
+            post.quotedPost = {
+              id: quoteId,
+              text: "Quoted post unavailable",
+              author: {
+                id: "",
+                name: "Unavailable",
+                username: "unavailable",
+                verified: false,
+              },
+              metrics: {},
+              createdAt: new Date().toISOString(),
+              media: [],
+              isThread: false,
+              threadPosts: [],
+            };
+          }
+        }
+      }
+    }
+  }
+
+  // Parent fetch: if in_reply_to_status_id_str is present, fetch the parent.
+  // (Don't auto-attach — just store the ID. The UI decides whether to show it.)
+  // Note: syndication sometimes returns `parent` directly — check that first.
+  if (!post.parentPost && raw.in_reply_to_status_id_str && depth < 2) {
+    const parentId = raw.in_reply_to_status_id_str;
+    if (raw.parent) {
+      // Already embedded in the syndication response.
+      post.parentPost = normalizeSyndication(raw.parent) || undefined;
+    } else {
+      console.log(`[fetch] fetching parent tweet id=${parentId}`);
+      const parent = await fetchTweetEnriched(parentId, undefined, depth + 1);
+      if (parent) post.parentPost = parent;
+    }
+  }
+
+  // Thread reconstruction: if the tweet has a self_thread OR conversation_count > 1,
+  // scrape x.com for same-author replies.
+  if ((raw.self_thread || (raw.conversation_count && raw.conversation_count > 1)) && depth === 0) {
+    const authorUsername = post.author.username || username;
+    if (authorUsername) {
+      console.log(
+        `[fetch] scraping x.com for thread posts (conversation_count=${raw.conversation_count})`
+      );
+      const scrapeResult = await scrapeXTweet(authorUsername, id);
+      if (scrapeResult && scrapeResult.sameAuthorArticles.length > 0) {
+        // Filter to same-author articles, sort by createdAt, cap at 25.
+        const threadPosts: PostModel[] = scrapeResult.sameAuthorArticles
+          .filter((a) => a.createdAt) // only those with a parseable timestamp
+          .sort((a, b) => {
+            const ta = new Date(a.createdAt!).getTime();
+            const tb = new Date(b.createdAt!).getTime();
+            return ta - tb;
+          })
+          .slice(0, 25)
+          .map((a) => ({
+            id: "",
+            text: a.text,
+            author: {
+              id: "",
+              name: a.authorName || post.author.name,
+              username: a.authorUsername,
+              avatarUrl: a.authorAvatarUrl || post.author.avatarUrl,
+              verified: post.author.verified,
+              verifiedVariant: post.author.verifiedVariant,
+            },
+            metrics: {},
+            createdAt: a.createdAt!,
+            media: [],
+            isThread: true,
+            threadPosts: [],
+          }));
+
+        if (threadPosts.length > 0) {
+          post.isThread = true;
+          post.threadPosts = threadPosts;
+          console.log(
+            `[fetch] reconstructed thread with ${threadPosts.length} posts`
+          );
+        }
+      }
+    }
+  }
+
+  cacheSet(id, post);
+  return post;
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Route handler
+// ─────────────────────────────────────────────────────────────────────────────
+
 export async function POST(req: NextRequest) {
-  const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
+  const ip =
+    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
   if (!rateLimitOk(ip)) {
     return NextResponse.json(
-      { ok: false, error: "Too many requests. Wait a minute and try again.", reason: "rate_limited" },
+      {
+        ok: false,
+        error: "Too many requests. Wait a minute and try again.",
+        reason: "rate_limited",
+      },
       { status: 429 }
     );
   }
@@ -208,24 +373,16 @@ export async function POST(req: NextRequest) {
   }
 
   const postId = parsed.postId;
-  const cached = cacheGet(postId);
-  if (cached !== undefined) {
-    if (cached === null) {
-      return NextResponse.json(
-        { ok: false, error: "We couldn't load this post — fill in the details manually.", reason: "unavailable" },
-        { status: 404 }
-      );
-    }
-    return NextResponse.json({ ok: true, post: cached });
+
+  // Tier 1 + 2: syndication (with scraping for note tweets).
+  const post = await fetchTweetEnriched(postId, parsed.username);
+
+  if (post) {
+    return NextResponse.json({ ok: true, post });
   }
 
-  const fromSyndication = await trySyndication(postId);
-  if (fromSyndication) {
-    cacheSet(postId, fromSyndication);
-    return NextResponse.json({ ok: true, post: fromSyndication });
-  }
-
-  const fromOEmbed = await tryOEmbed(postId, parsed.username);
+  // Tier 3: oEmbed fallback.
+  const fromOEmbed = await fetchOEmbed(postId, parsed.username);
   if (fromOEmbed) {
     cacheSet(postId, fromOEmbed);
     return NextResponse.json({ ok: true, post: fromOEmbed });
@@ -235,7 +392,8 @@ export async function POST(req: NextRequest) {
   return NextResponse.json(
     {
       ok: false,
-      error: "We couldn't load this post right now — you can fill in the details manually below.",
+      error:
+        "We couldn't load this post right now — you can fill in the details manually below.",
       reason: "unavailable",
     },
     { status: 404 }

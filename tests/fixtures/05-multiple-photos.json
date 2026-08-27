@@ -1,0 +1,166 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 4712,
+  "lang": "en",
+  "possibly_sensitive": false,
+  "created_at": "2026-08-26T17:20:43.000Z",
+  "display_text_range": [
+    0,
+    105
+  ],
+  "entities": {
+    "media": [
+      {
+        "display_url": "pic.x.com/KDyYqaRPwu",
+        "expanded_url": "https://x.com/paulg/status/2092663545431572514/photo/1",
+        "indices": [
+          106,
+          129
+        ],
+        "url": "https://t.co/KDyYqaRPwu"
+      }
+    ]
+  },
+  "id_str": "2092663545431572514",
+  "text": "An email I sent to the summer 2007 YC batch to encourage them before Demo Day. It's all still true today. https://t.co/KDyYqaRPwu",
+  "user": {
+    "id_str": "183749519",
+    "name": "Paul Graham",
+    "screen_name": "paulg",
+    "is_blue_verified": true,
+    "profile_image_shape": "Circle",
+    "verified": false,
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/1824002576/pg-railsconf_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2092663545431572514"
+    ],
+    "editable_until_msecs": "1787768443000",
+    "edits_remaining": "5",
+    "is_edit_eligible": true
+  },
+  "mediaDetails": [
+    {
+      "display_url": "pic.x.com/KDyYqaRPwu",
+      "expanded_url": "https://x.com/paulg/status/2092663545431572514/photo/1",
+      "ext_media_availability": {
+        "status": "Available"
+      },
+      "indices": [
+        106,
+        129
+      ],
+      "media_url_https": "https://pbs.twimg.com/media/HQqiMkWa4AAfzcC.jpg",
+      "original_info": {
+        "focus_rects": [
+          {
+            "h": 563,
+            "w": 1006,
+            "x": 0,
+            "y": 573
+          },
+          {
+            "h": 1006,
+            "w": 1006,
+            "x": 0,
+            "y": 172
+          },
+          {
+            "h": 1147,
+            "w": 1006,
+            "x": 0,
+            "y": 31
+          },
+          {
+            "h": 1178,
+            "w": 589,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 1178,
+            "w": 1006,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "height": 1178,
+        "width": 1006
+      },
+      "sizes": {
+        "large": {
+          "h": 1178,
+          "resize": "fit",
+          "w": 1006
+        },
+        "medium": {
+          "h": 1178,
+          "resize": "fit",
+          "w": 1006
+        },
+        "small": {
+          "h": 680,
+          "resize": "fit",
+          "w": 581
+        },
+        "thumb": {
+          "h": 150,
+          "resize": "crop",
+          "w": 150
+        }
+      },
+      "type": "photo",
+      "url": "https://t.co/KDyYqaRPwu"
+    }
+  ],
+  "photos": [
+    {
+      "backgroundColor": {
+        "red": 204,
+        "green": 214,
+        "blue": 221
+      },
+      "cropCandidates": [
+        {
+          "h": 563,
+          "w": 1006,
+          "x": 0,
+          "y": 573
+        },
+        {
+          "h": 1006,
+          "w": 1006,
+          "x": 0,
+          "y": 172
+        },
+        {
+          "h": 1147,
+          "w": 1006,
+          "x": 0,
+          "y": 31
+        },
+        {
+          "h": 1178,
+          "w": 589,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "h": 1178,
+          "w": 1006,
+          "x": 0,
+          "y": 0
+        }
+      ],
+      "expandedUrl": "https://x.com/paulg/status/2092663545431572514/photo/1",
+      "url": "https://pbs.twimg.com/media/HQqiMkWa4AAfzcC.jpg",
+      "width": 1006,
+      "height": 1178
+    }
+  ],
+  "conversation_count": 99,
+  "news_action_type": "conversation",
+  "isEdited": false,
+  "isStaleEdit": false
+}

@@ -1,0 +1,234 @@
+{
+  "__typename": "Tweet",
+  "favorite_count": 984,
+  "lang": "en",
+  "created_at": "2026-08-27T19:48:55.000Z",
+  "display_text_range": [
+    0,
+    205
+  ],
+  "entities": {},
+  "id_str": "2093063226351136958",
+  "text": "Join us tomorrow at 11am ET (1500 UTC) as the Artemis II crew receives the Congressional Space Medal of Honor! We'll be streaming the ceremony here, on our YouTube channel, and across other NASA platforms.",
+  "user": {
+    "id_str": "11348282",
+    "name": "NASA",
+    "screen_name": "NASA",
+    "is_blue_verified": true,
+    "profile_image_shape": "Square",
+    "verified": false,
+    "verified_type": "Government",
+    "profile_image_url_https": "https://pbs.twimg.com/profile_images/1321163587679784960/0ZxKlEKB_normal.jpg"
+  },
+  "edit_control": {
+    "edit_tweet_ids": [
+      "2093063226351136958"
+    ],
+    "editable_until_msecs": "1787863735000",
+    "edits_remaining": "5",
+    "is_edit_eligible": true
+  },
+  "conversation_count": 74,
+  "news_action_type": "conversation",
+  "quoted_tweet": {
+    "favorite_count": 7410,
+    "lang": "en",
+    "possibly_sensitive": false,
+    "reply_count": 295,
+    "retweet_count": 964,
+    "created_at": "2026-08-21T17:43:32.000Z",
+    "display_text_range": [
+      0,
+      211
+    ],
+    "entities": {
+      "media": [
+        {
+          "display_url": "pic.x.com/2FONBZKDZk",
+          "expanded_url": "https://x.com/NASA/status/2090857345525936606/photo/1",
+          "indices": [
+            212,
+            235
+          ],
+          "url": "https://t.co/2FONBZKDZk"
+        }
+      ],
+      "urls": [
+        {
+          "display_url": "go.nasa.gov/4wCgUXL",
+          "expanded_url": "https://go.nasa.gov/4wCgUXL",
+          "indices": [
+            188,
+            211
+          ],
+          "url": "https://t.co/N5SMZgujlI"
+        }
+      ],
+      "user_mentions": [
+        {
+          "id_str": "1879650942410481666",
+          "indices": [
+            20,
+            26
+          ],
+          "name": "President Donald J. Trump",
+          "screen_name": "POTUS"
+        },
+        {
+          "id_str": "50115087",
+          "indices": [
+            165,
+            177
+          ],
+          "name": "NASA's Johnson Space Center",
+          "screen_name": "NASAJohnson"
+        }
+      ]
+    },
+    "id_str": "2090857345525936606",
+    "text": "On Friday, Aug. 28, @POTUS will award the Congressional Space Medal of Honor to the four crew members of our Artemis II mission around the Moon during a ceremony at @NASAJohnson. Details: https://t.co/N5SMZgujlI https://t.co/2FONBZKDZk",
+    "user": {
+      "id_str": "11348282",
+      "name": "NASA",
+      "screen_name": "NASA",
+      "is_blue_verified": true,
+      "profile_image_shape": "Square",
+      "verified": false,
+      "verified_type": "Government",
+      "profile_image_url_https": "https://pbs.twimg.com/profile_images/1321163587679784960/0ZxKlEKB_normal.jpg"
+    },
+    "edit_control": {
+      "edit_tweet_ids": [
+        "2090857345525936606"
+      ],
+      "editable_until_msecs": "1787337812000",
+      "edits_remaining": "5",
+      "is_edit_eligible": true
+    },
+    "mediaDetails": [
+      {
+        "display_url": "pic.x.com/2FONBZKDZk",
+        "expanded_url": "https://x.com/NASA/status/2090857345525936606/photo/1",
+        "ext_alt_text": "The four members of the Artemis II crew — Reid Wiseman, Victor Glover, Christina Koch, and Jeremy Hansen — stand in the Oval Office of the White House behind a seated President Donald J. Trump. The crew members are wearing blue flight jackets; President Trump is wearing a dark suit. Credit: White House",
+        "ext_media_availability": {
+          "status": "Available"
+        },
+        "indices": [
+          212,
+          235
+        ],
+        "media_url_https": "https://pbs.twimg.com/media/HQQ3rK7XsAAgdpG.jpg",
+        "original_info": {
+          "focus_rects": [
+            {
+              "h": 1147,
+              "w": 2048,
+              "x": 0,
+              "y": 0
+            },
+            {
+              "h": 1365,
+              "w": 1365,
+              "x": 683,
+              "y": 0
+            },
+            {
+              "h": 1365,
+              "w": 1197,
+              "x": 851,
+              "y": 0
+            },
+            {
+              "h": 1365,
+              "w": 683,
+              "x": 1143,
+              "y": 0
+            },
+            {
+              "h": 1365,
+              "w": 2048,
+              "x": 0,
+              "y": 0
+            }
+          ],
+          "height": 1365,
+          "width": 2048
+        },
+        "sizes": {
+          "large": {
+            "h": 1365,
+            "resize": "fit",
+            "w": 2048
+          },
+          "medium": {
+            "h": 800,
+            "resize": "fit",
+            "w": 1200
+          },
+          "small": {
+            "h": 453,
+            "resize": "fit",
+            "w": 680
+          },
+          "thumb": {
+            "h": 150,
+            "resize": "crop",
+            "w": 150
+          }
+        },
+        "type": "photo",
+        "url": "https://t.co/2FONBZKDZk"
+      }
+    ],
+    "photos": [
+      {
+        "accessibilityLabel": "The four members of the Artemis II crew — Reid Wiseman, Victor Glover, Christina Koch, and Jeremy Hansen — stand in the Oval Office of the White House behind a seated President Donald J. Trump. The crew members are wearing blue flight jackets; President Trump is wearing a dark suit. Credit: White House",
+        "backgroundColor": {
+          "red": 204,
+          "green": 214,
+          "blue": 221
+        },
+        "cropCandidates": [
+          {
+            "h": 1147,
+            "w": 2048,
+            "x": 0,
+            "y": 0
+          },
+          {
+            "h": 1365,
+            "w": 1365,
+            "x": 683,
+            "y": 0
+          },
+          {
+            "h": 1365,
+            "w": 1197,
+            "x": 851,
+            "y": 0
+          },
+          {
+            "h": 1365,
+            "w": 683,
+            "x": 1143,
+            "y": 0
+          },
+          {
+            "h": 1365,
+            "w": 2048,
+            "x": 0,
+            "y": 0
+          }
+        ],
+        "expandedUrl": "https://x.com/NASA/status/2090857345525936606/photo/1",
+        "url": "https://pbs.twimg.com/media/HQQ3rK7XsAAgdpG.jpg",
+        "width": 2048,
+        "height": 1365
+      }
+    ],
+    "isEdited": false,
+    "isStaleEdit": false
+  },
+  "isEdited": false,
+  "isStaleEdit": false
+}
