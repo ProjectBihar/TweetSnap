@@ -229,6 +229,38 @@ async function fetchTweetEnriched(
     }
   }
 
+  // Tier 2b: Always try to scrape the QUOTED tweet's full text.
+  //
+  // The syndication endpoint embeds `quoted_tweet` in the response, but:
+  //   - If the quoted tweet is a note tweet (>280 chars), its `text` field is
+  //     truncated to ~280 chars.
+  //   - Unlike the main tweet, the `note_tweet` field is NOT included in the
+  //     embedded `quoted_tweet` object — so we can't detect truncation via
+  //     `note_tweet`. We must always try scraping.
+  //
+  // We scrape the quoted tweet's own x.com page and use the scraped text if
+  // it's longer than what syndication gave us.
+  if (post.quotedPost && post.quotedPost.id && post.quotedPost.author.username) {
+    const quotedUsername = post.quotedPost.author.username;
+    const quotedId = post.quotedPost.id;
+    console.log(
+      `[fetch] scraping quoted tweet for full text: id=${quotedId} @${quotedUsername}`
+    );
+    const scrapedQuotedText = await scrapeFullTweetText(quotedUsername, quotedId);
+    if (scrapedQuotedText && scrapedQuotedText.length > post.quotedPost.text.length) {
+      console.log(
+        `[fetch] scraped quoted full text: ${scrapedQuotedText.length} chars (was ${post.quotedPost.text.length})`
+      );
+      post.quotedPost.text = scrapedQuotedText;
+    } else if (scrapedQuotedText) {
+      console.log(
+        `[fetch] quoted text already complete (${post.quotedPost.text.length} chars, scrape gave ${scrapedQuotedText.length})`
+      );
+    } else {
+      console.warn(`[fetch] quoted scrape failed for id=${quotedId}`);
+    }
+  }
+
   // Quote fallback: if quoted_tweet is absent but a URL entity points at
   // another status, fetch the quoted tweet independently.
   if (!post.quotedPost && depth < 2) {

@@ -438,3 +438,21 @@ Stage Summary:
 - All 7 plan items implemented: full-text extraction (longest candidate + scrape fallback), quoted-post as first-class object, media via mediaDetails, defensive schema, UI audit, regression fixtures, end-to-end verification
 - The "unavailable" placeholder ensures failed quote fetches are visible (never silently dropped)
 - Logging shows which text candidate was used per fetch — enables future debugging
+
+---
+Task ID: 7
+Agent: main (super-z)
+Task: Fix quoted tweet truncation — quoted note tweets (>280 chars) were still truncated because the x.com scraper was only triggered for the MAIN tweet, not for the quoted tweet.
+
+Work Log:
+- Investigated: tested a real tweet (ProjectBihar quoting David Perell's 988-char note tweet)
+- Found: syndication returns quoted_tweet with `note_tweet` field ABSENT (unlike main tweets where it's present with {id}). The text field is silently truncated to ~298 chars.
+- My original check `raw.quoted_tweet?.note_tweet && !raw.quoted_tweet.note_tweet.text` never triggered because `note_tweet` is not present in the embedded quoted_tweet object.
+- Fix: in route.ts, ALWAYS try to scrape the quoted tweet's own x.com page for its full text. If the scraped text is longer than what syndication gave us, use it. If shorter (short tweet already complete), keep the syndication text.
+- Verified: David Perell's 988-char quoted note tweet now returns full text (was 298). NASA's short quoted tweet (235 chars) correctly keeps syndication text (scrape gave 137, shorter).
+- Lint clean.
+
+Stage Summary:
+- Quoted note tweets now return full text via x.com scraping
+- Short quoted tweets are unaffected (scrape is tried but shorter text is discarded)
+- Media (images) in quoted tweets was already working via mediaDetails — confirmed with 4 images in David Perell quote
