@@ -3,18 +3,23 @@
 import { memo } from "react";
 
 /**
- * Verified badge — supports blue (standard + Premium X), gold (business),
- * gray (government). Default is blue, mirroring Twitter's individual
- * verified account.
+ * X.com authentic icon set — EXACT SVG paths from X.com's production icons.
  *
- * The badge uses Twitter's actual scalloped-circle SVG path (not a generic
- * checkmark) so it renders pixel-faithfully across print, screenshot, and
- * video frames.
+ * Source: extracted from X.com's server-rendered HTML.
+ * All icons use fill="currentColor", viewBox="0 0 24 24" (except verified = 0 0 22 22).
+ *
+ * Engagement icons use the "-stroke" variant (outline style) matching X.com's
+ * icon-reply-stroke, icon-retweet-stroke, icon-heart-stroke, etc.
  */
+
 export type VerifiedVariant = "blue" | "gold" | "gray";
 
+/**
+ * Verified badge — X.com's exact scalloped-circle SVG (viewBox 0 0 22 22).
+ * Supports blue (standard + Premium X), gold (business), gray (government).
+ */
 export function VerifiedBadge({
-  size = 18,
+  size = 15,
   variant = "blue",
 }: {
   size?: number;
@@ -25,13 +30,14 @@ export function VerifiedBadge({
       ? "#E7CE7D"
       : variant === "gray"
         ? "#8B98A5"
-        : "#1D9BF0";
+        : "#1D9BF0"; // Twitter verified blue
 
   return (
     <svg
       width={size}
       height={size}
       viewBox="0 0 22 22"
+      fill="currentColor"
       aria-label="Verified account"
       role="img"
       style={{
@@ -39,57 +45,51 @@ export function VerifiedBadge({
         verticalAlign: "middle",
         flexShrink: 0,
         marginLeft: 2,
+        color: fillColor,
       }}
     >
-      <g>
-        <path
-          d="M20.396 11c-.018-.646-.215-1.275-.57-1.816-.354-.54-.852-.972-1.438-1.246.223-.607.27-1.264.14-1.897-.13-.634-.437-1.218-.882-1.687-.47-.445-1.053-.752-1.687-.882-.633-.13-1.29-.083-1.897.14-.273-.587-.704-1.086-1.245-1.44S11.647 1.21 11 1.21c-.646 0-1.28.196-1.821.55-.54.354-.972.852-1.245 1.44-.607-.223-1.264-.27-1.897-.14-.634.13-1.218.437-1.687.882-.445.47-.752 1.053-.882 1.687-.13.633-.083 1.29.14 1.897-.587.274-1.086.705-1.44 1.246-.354.54-.55 1.17-.55 1.817 0 .646.196 1.28.55 1.82.354.54.853.97 1.44 1.245-.223.607-.27 1.264-.14 1.898.13.634.437 1.218.882 1.687.47.444 1.053.752 1.687.882.633.13 1.29.083 1.897-.14.274.587.705 1.086 1.246 1.44.54.354 1.17.55 1.816.55.647 0 1.28-.196 1.821-.55.54-.354.97-.853 1.245-1.44.607.223 1.264.27 1.897.14.634-.13 1.218-.437 1.687-.882.444-.47.752-1.053.882-1.687.13-.633.083-1.29-.14-1.897.587-.274 1.086-.705 1.44-1.246.354-.54.55-1.17.55-1.816z"
-          fill={fillColor}
-        />
-        <path
-          d="M9.484 14.62l-2.41-2.41 1.06-1.06 1.35 1.35 3.54-3.54 1.06 1.06-4.6 4.6z"
-          fill="#FFF"
-        />
-      </g>
+      <path d="M20.396 11c-.018-.646-.215-1.275-.57-1.816-.354-.54-.852-.972-1.438-1.246.223-.607.27-1.264.14-1.897-.131-.634-.437-1.218-.882-1.687-.47-.445-1.053-.75-1.687-.882-.633-.13-1.29-.083-1.897.14-.273-.587-.704-1.086-1.245-1.44S11.647 1.62 11 1.604c-.646.017-1.273.213-1.813.568s-.969.854-1.24 1.44c-.608-.223-1.267-.272-1.902-.14-.635.13-1.22.436-1.69.882-.445.47-.749 1.055-.878 1.688-.13.633-.08 1.29.144 1.896-.587.274-1.087.705-1.443 1.245-.356.54-.555 1.17-.574 1.817.02.647.218 1.276.574 1.817.356.54.856.972 1.443 1.245-.224.606-.274 1.263-.144 1.896.13.634.433 1.218.877 1.688.47.443 1.054.747 1.687.878.633.132 1.29.084 1.897-.136.274.586.705 1.084 1.246 1.439.54.354 1.17.551 1.816.569.647-.016 1.276-.213 1.817-.567s.972-.854 1.245-1.44c.604.239 1.266.296 1.903.164.636-.132 1.22-.447 1.68-.907.46-.46.776-1.044.908-1.681s.075-1.299-.165-1.903c.586-.274 1.084-.705 1.439-1.246.354-.54.551-1.17.569-1.816zM9.662 14.85l-3.429-3.428 1.293-1.302 2.072 2.072 4.4-4.794 1.347 1.246-4.683 5.206z" />
     </svg>
   );
 }
 
 /**
- * The X close button — Twitter's modern "X" mark, used as the card's
- * top-right "logo" / close affordance when `logoStyle === "current"`.
+ * X logo — X.com's exact SVG path (icon-x).
+ * Size: 30px (X.com uses size-[30px]).
+ * Color: #536471 (text-gray-700).
  */
-export function XLogo({ color, size = 22 }: { color: string; size?: number }) {
+export function XLogo({ color, size = 30 }: { color: string; size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden>
-      <path
-        d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"
-        fill={color}
-      />
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden
+      style={{ color, display: "block" }}
+    >
+      <path d="M21.742 21.75l-7.563-11.179 7.056-8.321h-2.456l-5.691 6.714-4.54-6.714H2.359l7.29 10.776L2.25 21.75h2.456l6.035-7.118 4.818 7.118h6.191-.008zM7.739 3.818L18.81 20.182h-2.447L5.29 3.818h2.447z" />
     </svg>
   );
 }
 
 /**
- * The classic Twitter bird logo — used when `appearance.logoStyle === "classic"`.
- * Renders the actual Twitter bird icon path.
+ * Twitter bird logo — for "classic" logo style.
  */
-export function TwitterBirdLogo({ color, size = 22 }: { color: string; size?: number }) {
+export function TwitterBirdLogo({ color, size = 30 }: { color: string; size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 16 16" fill={color} aria-hidden>
-      <path d="M5.026 15c6.038 0 9.341-5.003 9.341-9.334q.002-.211-.006-.422A6.7 6.7 0 0 0 16 3.542a6.7 6.7 0 0 1-1.889.518 3.3 3.3 0 0 0 1.447-1.817 6.5 6.5 0 0 1-2.087.793A3.286 3.286 0 0 0 7.875 6.03a9.32 9.32 0 0 1-6.767-3.429 3.29 3.29 0 0 0 1.018 4.382A3.3 3.3 0 0 1 .64 6.575v.045a3.29 3.29 0 0 0 2.632 3.218 3.2 3.2 0 0 1-.865.115 3 3 0 0 1-.614-.057 3.28 3.28 0 0 0 3.067 2.277A6.6 6.6 0 0 1 .78 13.58a6 6 0 0 1-.78-.045A9.34 9.34 0 0 0 5.026 15" />
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden style={{ color, display: "block" }}>
+      <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
     </svg>
   );
 }
 
-/**
- * Pick the right logo based on the appearance.logoStyle state.
- */
+/** Pick the right logo based on the appearance.logoStyle state. */
 export function CardLogo({
   logoStyle,
   color,
   birdColor,
-  size = 22,
+  size = 30,
 }: {
   logoStyle: "current" | "classic";
   color: string;

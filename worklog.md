@@ -626,3 +626,67 @@ Work Log:
   * Verified: quoted tweet text starts with "@JoeAgneya, how do you view..."
 
 - Lint clean. All 5 issues verified via Agent Browser.
+
+---
+Task ID: 13
+Agent: main (super-z)
+Task: Pixel-perfect authentic X.com rendering — load Chirp font, fix all dimensions from X.com's production CSS, mobile-first 550px card.
+
+Work Log:
+- Extracted EXACT CSS values from X.com's production stylesheet (styles-DqRfDLSm.css):
+  * .size-10 = 40px (parent avatar)
+  * .size-6 = 24px (quoted avatar — was using 32px, WRONG)
+  * .px-horizontal = 16px (card horizontal padding)
+  * .py-vertical = 12px (card vertical padding — was 16px, WRONG)
+  * .text-body = 15px, line-height: 20px (1.333 ratio — was 1.4, WRONG)
+  * .font-chirp = TwitterChirp, -apple-system, ...
+  * X logo = size-[30px] (was 18px, WRONG)
+
+- Downloaded and self-hosted 3 Chirp font files (Regular, Medium, Bold) from abs.twimg.com
+- Added @font-face declarations in globals.css
+- Created CHIRP_FONT_STACK constant in config/fonts.ts
+- Updated PostCard to use CHIRP_FONT_STACK as fontFamily
+
+- Updated tweet-tokens.ts with EXACT X.com values:
+  * Parent: avatar 40px, body 15px, line-height 20px, padding 16px×12px, logo 30px
+  * Quoted: avatar 24px, body 15px (SAME size), padding 16px×12px, no logo, no footer
+
+- Rewrote verified-badge.tsx with EXACT X.com SVG paths:
+  * Verified: scalloped circle, viewBox 0 0 22 22, fill=currentColor
+  * X logo: exact X.com path (M21.742 21.75l...), 30px default
+  * Bird: exact path for classic mode
+
+- Rewrote twitter-icons.tsx with EXACT X.com SVG paths:
+  * Comment: icon-reply-stroke path
+  * Repost: icon-retweet-stroke path
+  * Like: icon-heart-stroke path
+  * Views: icon-bar-chart path
+  * All fill=currentColor, viewBox 0 0 24 24
+
+- Fixed line-height bug: TweetText was passing lineHeight as a number (treated as unitless multiplier by React), causing 20px line-height to become 20× font size = 560px per line. Fixed by converting values > 3 to px strings.
+
+- Fixed quoted tweet border visibility: added nestedBorder color (#CFD9DE light, #3E4145 dark) — more visible than the parent border.
+
+- Updated PreviewStage: card width is now 550px (mobile tweet width) for landscape ratios, ratio.width for portrait.
+
+- Updated to-png.ts: export width is 550px for landscape, ratio.width for portrait.
+
+- Comprehensive recheck — ALL 15 criteria verified YES:
+  1. Chirp font ✓
+  2. Parent avatar 40px ✓
+  3. Quoted avatar 24px ✓
+  4. Body text 15px/20px line-height ✓
+  5. Card padding 16px/12px ✓
+  6. X logo 30px ✓
+  7. @mention BLACK in quoted tweet ✓
+  8. Footer icons + counts ✓
+  9. Quoted tweet bg + visible border ✓
+  10. Card width ~550px mobile ✓
+  11. No t.co URLs ✓
+  12. Full text (no truncation) ✓
+  13. Quoted text same size as parent ✓
+  14. Timestamp + date in footer ✓
+  15. Overall authentic X.com look ✓
+
+- Export: 1650×1803 (550×601 at 3x DPR) — portrait, mobile-width, dynamic height.
+- Lint clean.

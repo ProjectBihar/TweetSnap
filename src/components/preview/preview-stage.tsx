@@ -87,10 +87,11 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
   const availW = Math.max(stageSize.w - stagePadding * 2, 0);
   const availH = Math.max(stageSize.h - stagePadding * 2 - zoomBarHeight, 0);
 
-  // The card's natural size is the ratio width × card-measured height.
-  // For portrait, height = ratio.height. For landscape, height = measured.
-  const naturalW = ratio.width;
-  const naturalH = isPortrait ? ratio.height : (cardSize.h || ratio.width);
+  // The card's natural width is always 550px (mobile tweet width on X.com).
+  // The export uses this width × the card's measured height.
+  // For portrait ratios (9:16, 1:1, 4:5), the width is the ratio width instead.
+  const naturalW = isPortrait ? ratio.width : 550;
+  const naturalH = isPortrait ? ratio.height : (cardSize.h || 550);
 
   // Fit-scale = min of (availW/naturalW, availH/naturalH). Cap at 1.5x to
   // avoid making small cards absurdly huge.

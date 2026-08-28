@@ -26,9 +26,10 @@ export async function exportPng(
   const dpr = 3; // 3x for crisp output
 
   // Measure the card's actual rendered dimensions.
-  // Width = ratio.width (e.g. 1200px for Standard).
+  // Width = 550px (mobile tweet width) for landscape ratios, or ratio.width for portrait.
   // Height = the card's natural content height (dynamic).
-  const naturalWidth = ratio.width;
+  const isPortrait = ["9-16", "1-1", "4-5"].includes(state.output.ratio);
+  const naturalWidth = isPortrait ? ratio.width : 550;
   const naturalHeight = Math.ceil(cardEl.offsetHeight);
 
   // Render at the card's natural size — no forced height.
