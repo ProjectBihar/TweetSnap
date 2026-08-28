@@ -36,8 +36,9 @@ type AnyRecord = Record<string, any>;
  */
 function toFullResImageUrl(url: string): string {
   if (!url) return url;
-  // Only transform pbs.twimg.com URLs.
-  if (!url.includes("pbs.twimg.com")) return url;
+  // Only transform pbs.twimg.com/media/ URLs (tweet images).
+  // profile_images URLs (avatars) do NOT support ?format=&name= query params.
+  if (!url.includes("pbs.twimg.com/media/")) return url;
   // Don't double-append if there's already a query string.
   if (url.includes("?")) return url;
   // Detect format from extension.
@@ -174,22 +175,21 @@ function resolveVerifiedVariant(user: AnyRecord): VerifiedVariant | undefined {
 
 function normalizeAuthor(user: AnyRecord | undefined): Author {
   const u = user || {};
-  // Avatar: replace _normal (tiny) with _400x400 for display, but for export
-  // we want even larger. Use _original if available, else _400x400.
+  // Avatar URL: replace _normal (tiny 48px) with _400x400 for good display quality.
   // Twitter avatar URL format: https://pbs.twimg.com/profile_images/<id>/<hash>_normal.jpg
-  // Size suffixes: _mini (24px), _normal (48px), _bigger (73px), _400x400, _200x200, _original
+  // Size suffixes: _mini (24px), _normal (48px), _bigger (73px), _400x400, _200x200
+  //
+  // IMPORTANT: profile_images URLs do NOT support ?format=&name= query params
+  // (those only work for /media/ URLs). Adding ?format=jpg&name=400x400 to a
+  // profile_images URL returns 404. We must use the _400x400 suffix only.
   let avatarUrl = u.profile_image_url_https;
   if (avatarUrl) {
-    // Strip any existing size suffix, then add _400x400 (good balance of size/quality).
+    // Replace any existing size suffix with _400x400 (good balance of size/quality).
     // For PNG export at 3x DPR, 400x400 is sufficient for a 48px avatar (48*3=144 < 400).
-    avatarUrl = avatarUrl
-      .replace(/_(normal|mini|bigger|200x200|400x400|reasonably_small|x96)\./, "_400x400.")
-      .replace(/_original\./, "_400x400.");
-    // Append format=jpg&name=400x400 for explicit sizing.
-    if (!avatarUrl.includes("?") && avatarUrl.includes("pbs.twimg.com")) {
-      const ext = avatarUrl.endsWith(".png") ? "png" : "jpg";
-      avatarUrl = `${avatarUrl}?format=${ext}&name=400x400`;
-    }
+    avatarUrl = avatarUrl.replace(
+      /_(normal|mini|bigger|200x200|400x400|reasonably_small|x96)\./,
+      "_400x400."
+    );
   }
   return {
     id: u.id_str || "",
