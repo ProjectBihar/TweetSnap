@@ -97,6 +97,7 @@ function EngagementIcon({
         height={size}
         viewBox="0 0 24 24"
         fill="currentColor"
+        fillRule="evenodd"
         aria-hidden
         style={{ display: "block", flexShrink: 0 }}
       >
