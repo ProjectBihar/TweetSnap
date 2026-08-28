@@ -222,9 +222,9 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
           {/* Engagement icons — X.com uses size-10 (40px) buttons with -m-2 (-8px margin),
               giving ~24px visual gap between groups. We use 24px gap. */}
           <div style={{ display: "flex", alignItems: "center", gap: 24 }}>
-            <TwitterIcons.Comment size={tokens.icons.footerIconSize} color={colors.textMuted} count={c.metrics.replies} />
-            <TwitterIcons.Repost size={tokens.icons.footerIconSize} color={colors.textMuted} count={c.metrics.reposts} />
-            <TwitterIcons.Like size={tokens.icons.footerIconSize} color={colors.textMuted} count={c.metrics.likes} />
+            <TwitterIcons.Comment size={tokens.icons.footerIconSize} color={colors.textMuted} count={c.metrics.replies} cardBg={colors.bg} />
+            <TwitterIcons.Repost size={tokens.icons.footerIconSize} color={colors.textMuted} count={c.metrics.reposts} cardBg={colors.bg} />
+            <TwitterIcons.Like size={tokens.icons.footerIconSize} color={colors.textMuted} count={c.metrics.likes} cardBg={colors.bg} />
           </div>
           {/* Timestamp + views — 15px (text-body, same as X.com) */}
           <div style={{
