@@ -376,6 +376,7 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
           }}
         >
           {/* Left: engagement icons + counts */}
+          {/* Only show reply, repost, like — no bookmark (matches authentic X) */}
           <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
             <TwitterIcons.Comment
               size={tokens.icons.footerIconSize}
@@ -392,13 +393,6 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
               color={colors.textMuted}
               count={c.metrics.likes}
             />
-            {c.metrics.bookmarks !== undefined && (
-              <TwitterIcons.Bookmark
-                size={tokens.icons.footerIconSize}
-                color={colors.textMuted}
-                count={c.metrics.bookmarks}
-              />
-            )}
           </div>
 
           {/* Right: timestamp + views */}

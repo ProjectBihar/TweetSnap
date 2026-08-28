@@ -56,6 +56,9 @@ export type TweetTokens = {
  */
 export const PARENT_TOKENS: TweetTokens = {
   avatar: {
+    // Avatar height should match the 2-line text block (display name + username).
+    // At 15px font size with ~1.2 line-height = 18px per line × 2 = 36px.
+    // Use 40px to give a tiny bit of padding (aligns top/bottom with text).
     size: 40,
   },
   typography: {
@@ -86,7 +89,7 @@ export const PARENT_TOKENS: TweetTokens = {
   },
   icons: {
     logoSize: 18,
-    footerIconSize: 16,
+    footerIconSize: 18, // matches reference (reply/repost/like are ~18-20px)
     verifiedBadgeSize: 15,
   },
 };

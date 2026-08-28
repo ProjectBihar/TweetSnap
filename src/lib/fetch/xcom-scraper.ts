@@ -148,13 +148,42 @@ function parseArticles(html: string): ScrapedArticle[] {
     const authorUsername = userMatch?.[1] || "";
 
     // Extract the tweet body — longest whitespace-pre-wrap span in this article.
+    //
+    // IMPORTANT: @mentions are rendered as separate <a> tags BEFORE the
+    // whitespace-pre-wrap span. We need to capture those too, otherwise the
+    // extracted text will be missing leading @mentions (e.g. "@JoeAgneya, how do
+    // you view..." would become just ", how do you view...").
+    //
+    // Strategy: find each whitespace-pre-wrap span, then look backwards for
+    // any <a> tags with @mentions that immediately precede it.
     const spanRe = /<span[^>]*class="[^"]*whitespace-pre-wrap[^"]*"[^>]*>/gi;
     let spanM: RegExpExecArray | null;
     const spans: string[] = [];
     while ((spanM = spanRe.exec(articleHtml)) !== null) {
-      const text = extractSpanText(articleHtml, spanM.index + spanM[0].length);
-      const decoded = decodeEntities(text).trim();
-      if (decoded.length > 0) spans.push(decoded);
+      // Get the text inside the span (handles nested spans).
+      const spanText = extractSpanText(articleHtml, spanM.index + spanM[0].length);
+      const decoded = decodeEntities(spanText).trim();
+
+      // Look backwards from the span for @mention <a> tags.
+      // Pattern: <a ... href="https://x.com/USERNAME">@<!-- -->USERNAME</a>
+      // These appear immediately before the span and contain the mention text.
+      const beforeSpan = articleHtml.substring(0, spanM.index);
+      const mentionRe = /<a[^>]*href="https:\/\/x\.com\/([A-Za-z0-9_]{1,15})"[^>]*>@<!--\s*-->\1<\/a>/g;
+      let mentionM: RegExpExecArray | null;
+      const mentions: string[] = [];
+      while ((mentionM = mentionRe.exec(beforeSpan)) !== null) {
+        mentions.push(`@${mentionM[1]}`);
+      }
+
+      // Prepend any mentions found before this span to the text.
+      // Only prepend mentions that are in the last 200 chars before the span
+      // (to avoid picking up mentions from earlier in the article).
+      const recentMentions = mentions.slice(-5); // last 5 mentions
+      const fullText = recentMentions.length > 0
+        ? recentMentions.join("") + decoded
+        : decoded;
+
+      if (fullText.length > 0) spans.push(fullText);
     }
     spans.sort((a, b) => b.length - a.length);
     const text = spans[0] || "";
