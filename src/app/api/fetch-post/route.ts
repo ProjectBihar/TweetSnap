@@ -232,8 +232,12 @@ async function fetchTweetEnriched(
       // Use the full scrape (not just text) so we can also get metrics.
       const scrapeResult = await scrapeXTweet(authorUsername, id);
       if (scrapeResult) {
-        // Update text if scraped text is longer.
-        if (scrapeResult.mainText && scrapeResult.mainText.length > post.text.length) {
+        // CRITICAL: Only overwrite text if needsTextScrape was true.
+        // If syndication already has the complete text (no note_tweet
+        // truncation), we must NEVER overwrite it with scraped text —
+        // the scraper can pick up the wrong article on the page (e.g.
+        // the quoted tweet's text instead of the main tweet's text).
+        if (needsTextScrape && scrapeResult.mainText && scrapeResult.mainText.length > post.text.length) {
           console.log(
             `[fetch] scraped full text: ${scrapeResult.mainText.length} chars (was ${post.text.length})`
           );
@@ -261,46 +265,60 @@ async function fetchTweetEnriched(
         }
       } else {
         // Fallback: try just the text scrape (older code path)
-        const scrapedText = await scrapeFullTweetText(authorUsername, id);
-        if (scrapedText && scrapedText.length > post.text.length) {
-          console.log(
-            `[fetch] scraped full text (fallback): ${scrapedText.length} chars (was ${post.text.length})`
-          );
-          post.text = scrapedText;
+        // CRITICAL: Only overwrite text if needsTextScrape was true.
+        if (needsTextScrape) {
+          const scrapedText = await scrapeFullTweetText(authorUsername, id);
+          if (scrapedText && scrapedText.length > post.text.length) {
+            console.log(
+              `[fetch] scraped full text (fallback): ${scrapedText.length} chars (was ${post.text.length})`
+            );
+            post.text = scrapedText;
+          }
         }
       }
     }
   }
 
-  // Tier 2b: Always try to scrape the QUOTED tweet's full text.
+  // Tier 2b: Try to scrape the QUOTED tweet's full text if it might be truncated.
   //
   // The syndication endpoint embeds `quoted_tweet` in the response, but:
   //   - If the quoted tweet is a note tweet (>280 chars), its `text` field is
   //     truncated to ~280 chars.
-  //   - Unlike the main tweet, the `note_tweet` field is NOT included in the
-  //     embedded `quoted_tweet` object — so we can't detect truncation via
-  //     `note_tweet`. We must always try scraping.
+  //   - The `note_tweet` field is NOT included in the embedded `quoted_tweet`
+  //     object — so we can't detect truncation via `note_tweet`.
   //
-  // We scrape the quoted tweet's own x.com page and use the scraped text if
-  // it's longer than what syndication gave us.
+  // Heuristic: if the quoted tweet's text is >= 270 chars, it MIGHT be truncated
+  // (the truncation limit is ~280 chars). In that case, scrape to get the full text.
+  // If the text is < 270 chars, it's definitely complete — skip scraping.
+  //
+  // CRITICAL: Only overwrite if the scraped text is LONGER than what we already
+  // have. Never overwrite with shorter text (the scraper might pick up the wrong
+  // article or return incomplete text from the HTML).
   if (post.quotedPost && post.quotedPost.id && post.quotedPost.author.username) {
     const quotedUsername = post.quotedPost.author.username;
     const quotedId = post.quotedPost.id;
-    console.log(
-      `[fetch] scraping quoted tweet for full text: id=${quotedId} @${quotedUsername}`
-    );
-    const scrapedQuotedText = await scrapeFullTweetText(quotedUsername, quotedId);
-    if (scrapedQuotedText && scrapedQuotedText.length > post.quotedPost.text.length) {
+    const quotedTextLen = post.quotedPost.text.length;
+
+    // Only scrape if the text might be truncated (>= 270 chars).
+    if (quotedTextLen >= 270) {
       console.log(
-        `[fetch] scraped quoted full text: ${scrapedQuotedText.length} chars (was ${post.quotedPost.text.length})`
+        `[fetch] quoted tweet text might be truncated (${quotedTextLen} chars) — scraping x.com/@${quotedUsername}`
       );
-      post.quotedPost.text = scrapedQuotedText;
-    } else if (scrapedQuotedText) {
-      console.log(
-        `[fetch] quoted text already complete (${post.quotedPost.text.length} chars, scrape gave ${scrapedQuotedText.length})`
-      );
+      const scrapedQuotedText = await scrapeFullTweetText(quotedUsername, quotedId);
+      if (scrapedQuotedText && scrapedQuotedText.length > quotedTextLen) {
+        console.log(
+          `[fetch] scraped quoted full text: ${scrapedQuotedText.length} chars (was ${quotedTextLen})`
+        );
+        post.quotedPost.text = scrapedQuotedText;
+      } else if (scrapedQuotedText) {
+        console.log(
+          `[fetch] quoted text already complete (${quotedTextLen} chars, scrape gave ${scrapedQuotedText.length})`
+        );
+      } else {
+        console.warn(`[fetch] quoted scrape failed for id=${quotedId}`);
+      }
     } else {
-      console.warn(`[fetch] quoted scrape failed for id=${quotedId}`);
+      console.log(`[fetch] quoted text is short (${quotedTextLen} chars) — no scrape needed`);
     }
   }
 

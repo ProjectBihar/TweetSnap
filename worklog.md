@@ -756,3 +756,31 @@ Work Log:
 - Icons are recognizable without dominating the tweet — counts remain secondary (13px vs 15px body)
 - Verified: vision analysis confirms "authentic to the current X.com design system" with "correct stroke-style fill paths"
 - Lint clean. Export verified at 1650×1803.
+
+---
+Task ID: 17
+Agent: main (super-z)
+Task: Fix wrong tweet content fetching — scraper was overwriting correct syndication text with wrong scraped text.
+
+Work Log:
+- BUG: When the scraper ran for METRICS (not text), it would still check if scrapeResult.mainText was longer than post.text and overwrite it. Since the scraper picks up the longest article on the x.com page (which could be the QUOTED tweet's note tweet text, not the main tweet's text), this caused the main tweet's correct text to be replaced with the quoted tweet's text.
+  
+  Example: ProjectBihar tweet (134 chars) was overwritten with David Perell's quoted tweet text (988 chars), producing "@Bihar_MuseumThe decline of beauty..." instead of "Beauty has not died everywhere..."
+
+- ROOT CAUSE: The condition `if (scrapeResult.mainText && scrapeResult.mainText.length > post.text.length)` ran regardless of whether `needsTextScrape` was true. When the scraper ran only for metrics (`needsMetricsScrape=true, needsTextScrape=false`), it would still overwrite the text.
+
+- FIX: Added `needsTextScrape &&` guard to the text overwrite condition:
+  `if (needsTextScrape && scrapeResult.mainText && scrapeResult.mainText.length > post.text.length)`
+  
+  This ensures the text is ONLY overwritten when syndication actually truncated it (note_tweet present but .text missing). If syndication already has the complete text, it's never overwritten.
+
+- Also fixed the fallback path: `if (needsTextScrape)` guard added to the fallback scrapeFullTweetText call.
+
+- Also fixed quoted tweet scraping: changed from "always scrape" to "only scrape if text >= 270 chars" (the truncation threshold is ~280 chars). Short quoted tweets (< 270 chars) are definitely complete and don't need scraping — this prevents the scraper from picking up wrong content from the x.com page.
+
+- Verified all 3 test tweets return correct content:
+  1. JoeAgneya (note tweet): main text scraped correctly (737 chars), quoted text starts with @JoeAgneya ✓
+  2. NASA (short tweet): text from syndication (205 chars), no scrape needed ✓
+  3. ProjectBihar (short tweet, was broken): main text now correct "Beauty has not died everywhere..." (was "@Bihar_MuseumThe decline...") ✓
+
+- Lint clean.
