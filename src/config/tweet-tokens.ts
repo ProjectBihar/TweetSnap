@@ -112,14 +112,16 @@ export const QUOTED_TOKENS: TweetTokens = {
     size: 32,
   },
   typography: {
-    bodySize: 14,
+    // SAME body text size as parent — the hierarchy comes from the card
+    // border, smaller avatar, and tighter spacing, NOT from smaller text.
+    bodySize: 15,
     bodyLineHeight: 1.4,
     bodyLetterSpacing: "-0.01em",
-    displayNameSize: 14,
+    displayNameSize: 15,
     displayNameWeight: 700,
-    usernameSize: 14,
+    usernameSize: 15,
     usernameWeight: 400,
-    metadataSize: 12,
+    metadataSize: 13,
     paragraphSpacing: 0.4,
   },
   spacing: {

@@ -269,13 +269,18 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
       )}
 
       {/* ─── TWEET BODY ───
-          Parent: 15px (or scaled). Quoted: 14px (or scaled).
-          Modest difference — both fully readable. */}
+          Parent and quoted tweets use the SAME body text size (15px).
+          The visual hierarchy comes from the card border, smaller avatar,
+          and tighter spacing — NOT from a smaller body text size.
+          
+          IMPORTANT: In quoted tweets, @mentions and #hashtags are rendered
+          in BLACK (same as body text), NOT blue. Only the parent tweet
+          uses blue for links/mentions/hashtags. */}
       {(c.text || "").length > 0 && (
         <div style={{ marginTop: tokens.spacing.bodyTopMargin }}>
           <TweetText
             text={c.text}
-            accentColor={colors.birdBlue}
+            accentColor={nested ? colors.text : colors.birdBlue}
             textColor={colors.text}
             fontSize={tokens.typography.bodySize}
             lineHeight={tokens.typography.bodyLineHeight}

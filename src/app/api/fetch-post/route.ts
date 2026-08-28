@@ -209,22 +209,65 @@ async function fetchTweetEnriched(
   }
 
   // Tier 2: If note_tweet is present but .text is missing, scrape x.com.
-  if (raw.note_tweet && !raw.note_tweet.text) {
+  // Also scrape for metrics if syndication didn't return them.
+  const needsTextScrape = raw.note_tweet && !raw.note_tweet.text;
+  const needsMetricsScrape =
+    post.metrics.replies === undefined ||
+    post.metrics.reposts === undefined;
+
+  if ((needsTextScrape || needsMetricsScrape) && depth === 0) {
     const authorUsername = post.author.username || username;
     if (authorUsername) {
-      console.log(
-        `[fetch] note_tweet.text missing for id=${id} — scraping x.com/@${authorUsername}`
-      );
-      const scrapedText = await scrapeFullTweetText(authorUsername, id);
-      if (scrapedText && scrapedText.length > post.text.length) {
+      if (needsTextScrape) {
         console.log(
-          `[fetch] scraped full text: ${scrapedText.length} chars (was ${post.text.length})`
+          `[fetch] note_tweet.text missing for id=${id} — scraping x.com/@${authorUsername}`
         );
-        post.text = scrapedText;
+      }
+      if (needsMetricsScrape) {
+        console.log(
+          `[fetch] metrics missing for id=${id} — scraping x.com/@${authorUsername}`
+        );
+      }
+
+      // Use the full scrape (not just text) so we can also get metrics.
+      const scrapeResult = await scrapeXTweet(authorUsername, id);
+      if (scrapeResult) {
+        // Update text if scraped text is longer.
+        if (scrapeResult.mainText && scrapeResult.mainText.length > post.text.length) {
+          console.log(
+            `[fetch] scraped full text: ${scrapeResult.mainText.length} chars (was ${post.text.length})`
+          );
+          post.text = scrapeResult.mainText;
+        }
+
+        // Merge scraped metrics — only fill in missing ones.
+        if (scrapeResult.metrics) {
+          if (post.metrics.replies === undefined && scrapeResult.metrics.replies !== undefined) {
+            post.metrics.replies = scrapeResult.metrics.replies;
+          }
+          if (post.metrics.reposts === undefined && scrapeResult.metrics.reposts !== undefined) {
+            post.metrics.reposts = scrapeResult.metrics.reposts;
+          }
+          if (post.metrics.likes === undefined && scrapeResult.metrics.likes !== undefined) {
+            post.metrics.likes = scrapeResult.metrics.likes;
+          }
+          if (post.metrics.bookmarks === undefined && scrapeResult.metrics.bookmarks !== undefined) {
+            post.metrics.bookmarks = scrapeResult.metrics.bookmarks;
+          }
+          console.log(
+            `[fetch] merged scraped metrics:`,
+            JSON.stringify(post.metrics)
+          );
+        }
       } else {
-        console.warn(
-          `[fetch] scrape failed or shorter than syndication text for id=${id}`
-        );
+        // Fallback: try just the text scrape (older code path)
+        const scrapedText = await scrapeFullTweetText(authorUsername, id);
+        if (scrapedText && scrapedText.length > post.text.length) {
+          console.log(
+            `[fetch] scraped full text (fallback): ${scrapedText.length} chars (was ${post.text.length})`
+          );
+          post.text = scrapedText;
+        }
       }
     }
   }

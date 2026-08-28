@@ -33,6 +33,14 @@ function scrapeRateLimitOk(): boolean {
   return true;
 }
 
+export type ScrapedMetrics = {
+  replies?: number;
+  reposts?: number;
+  likes?: number;
+  bookmarks?: number;
+  quotes?: number;
+};
+
 export type ScrapedArticle = {
   authorUsername: string;
   authorName?: string;
@@ -40,6 +48,7 @@ export type ScrapedArticle = {
   text: string;
   createdAt?: string; // ISO 8601
   isMain: boolean;
+  metrics?: ScrapedMetrics;
 };
 
 export type ScrapeResult = {
@@ -51,6 +60,8 @@ export type ScrapeResult = {
   quotedText?: string;
   /** Articles from the same author as the main tweet (thread posts). */
   sameAuthorArticles: ScrapedArticle[];
+  /** Engagement metrics scraped from the x.com embedded JS data. */
+  metrics?: ScrapedMetrics;
 };
 
 const BROWSER_UA =
@@ -71,6 +82,38 @@ function decodeEntities(s: string): string {
     .replace(/&nbsp;/g, " ")
     .replace(/&#x2F;/g, "/")
     .replace(/&#47;/g, "/");
+}
+
+/**
+ * Extract engagement metrics from the x.com HTML.
+ *
+ * The x.com page embeds an `ApiCounts` object in the server-rendered JavaScript
+ * data with the pattern:
+ *   __typename:"ApiCounts",bookmark_count:4,favorite_count:28,reply_count:2,retweet_count:5,quote_count:0
+ *
+ * We extract the FIRST ApiCounts block (which belongs to the main tweet) and
+ * return the parsed metrics.
+ */
+function extractMetricsFromHtml(html: string): ScrapedMetrics | undefined {
+  const countsRe = /ApiCounts,?\s*([^}]+)\}/;
+  const match = countsRe.exec(html);
+  if (!match) return undefined;
+
+  const block = match[1];
+  const replies = /reply_count:(\d+)/.exec(block)?.[1];
+  const reposts = /retweet_count:(\d+)/.exec(block)?.[1];
+  const likes = /favorite_count:(\d+)/.exec(block)?.[1];
+  const bookmarks = /bookmark_count:(\d+)/.exec(block)?.[1];
+  const quotes = /quote_count:(\d+)/.exec(block)?.[1];
+
+  const metrics: ScrapedMetrics = {};
+  if (replies) metrics.replies = Number(replies);
+  if (reposts) metrics.reposts = Number(reposts);
+  if (likes) metrics.likes = Number(likes);
+  if (bookmarks) metrics.bookmarks = Number(bookmarks);
+  if (quotes) metrics.quotes = Number(quotes);
+
+  return Object.keys(metrics).length > 0 ? metrics : undefined;
 }
 
 async function fetchXComHtml(username: string, id: string): Promise<string | null> {
@@ -261,6 +304,12 @@ export async function scrapeXTweet(
   const mainArticle = articles[0];
   const mainText = mainArticle.text;
 
+  // Extract engagement metrics from the embedded JS data.
+  const metrics = extractMetricsFromHtml(html);
+  if (metrics) {
+    mainArticle.metrics = metrics;
+  }
+
   // Find the quoted tweet — it's an article by a DIFFERENT author that appears
   // early in the page (right after the main tweet).
   const quotedArticle = articles.find(
@@ -278,6 +327,7 @@ export async function scrapeXTweet(
     mainText,
     quotedText,
     sameAuthorArticles,
+    metrics,
   };
 }
 

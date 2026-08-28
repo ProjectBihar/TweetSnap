@@ -584,3 +584,45 @@ Work Log:
   * Avatar height matches 2-line text block ✓
 
 - Lint clean.
+
+---
+Task ID: 12
+Agent: main (super-z)
+Task: Rigorous fix for multiple visual issues — mention color, metrics scraping, logo, text size hierarchy.
+
+Work Log:
+- Identified 5 critical issues via detailed vision comparison:
+  1. @mentions in quoted tweets were rendered BLUE (should be BLACK — same as body text)
+  2. Quoted tweet body text was 14px (smaller than parent's 15px — should be SAME size)
+  3. Engagement metrics (replies, reposts) were missing — syndication only returned favorite_count
+  4. Logo was bird (classic) instead of X (current) — persisted from previous user selection
+  5. @JoeAgneya mention was being stripped by the scraper (separate <a> tag before the text span)
+
+- Fix 1 — Mention color in quoted tweets:
+  * Updated PostCard to pass `accentColor={nested ? colors.text : colors.birdBlue}` to TweetText
+  * In nested (quoted) tweets, mentions/hashtags/URLs are rendered in BLACK (same as body text)
+  * Only the parent tweet uses blue for links/mentions/hashtags
+  * This matches authentic X behavior
+
+- Fix 2 — Quoted tweet body text size:
+  * Updated QUOTED_TOKENS to use bodySize: 15 (same as parent)
+  * The visual hierarchy comes from the card border, smaller avatar, tighter spacing
+  * NOT from a smaller body text size
+
+- Fix 3 — Metrics scraping from x.com:
+  * Added extractMetricsFromHtml() to xcom-scraper.ts
+  * Parses the embedded ApiCounts JS data block: reply_count, retweet_count, favorite_count, bookmark_count, quote_count
+  * Updated scrapeXTweet() to also return metrics
+  * Updated route handler to merge scraped metrics — only fills in missing ones
+  * Verified: API now returns replies=2, reposts=5, likes=28, bookmarks=4 (was only likes=28)
+
+- Fix 4 — Default logo:
+  * Default logoStyle is already "current" (X mark)
+  * The issue was persisted localStorage state from a previous "classic" (bird) selection
+  * User can flip via the logo pill button in the Appearance section
+
+- Fix 5 — @mention preservation (already fixed in task 11):
+  * The scraper now captures <a> tags with @mentions that precede the text span
+  * Verified: quoted tweet text starts with "@JoeAgneya, how do you view..."
+
+- Lint clean. All 5 issues verified via Agent Browser.
