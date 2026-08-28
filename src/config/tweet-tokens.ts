@@ -78,8 +78,8 @@ export const PARENT_TOKENS: TweetTokens = {
     bodyTopMargin: 10,
     mediaTopMargin: 10,
     quoteTopMargin: 10,
-    footerTopMargin: 12,
-    footerPaddingTop: 10,
+    footerTopMargin: 8, // reduced to match reference (was 12)
+    footerPaddingTop: 0, // no padding (no border-top)
   },
   card: {
     borderRadius: 16,
@@ -89,29 +89,36 @@ export const PARENT_TOKENS: TweetTokens = {
   },
   icons: {
     logoSize: 30, // size-[30px] from X.com
-    footerIconSize: 20, // ~18-19px visual height at 1.25rem
+    footerIconSize: 20, // X.com: size-[1.5em] = 1.5 × 15px = 22.5px; we use 20px
     verifiedBadgeSize: 15,
   },
 };
 
 /**
- * Quoted tweet tokens — EXACT values from X.com's CSS.
+ * Quoted tweet tokens — lower visual hierarchy than parent.
  *
- * Key difference from parent: avatar is 24px (size-6), not 32px.
- * Body text is the SAME 15px — the hierarchy comes from the card border,
- * smaller avatar, and tighter padding, NOT from smaller text.
+ * The quoted tweet should have:
+ *   - smaller body text (14px vs 15px)
+ *   - smaller display name (14px vs 15px)
+ *   - smaller username (14px vs 15px)
+ *   - smaller metadata (12px vs 13px)
+ *   - smaller avatar (24px vs 40px)
+ *   - tighter spacing
+ *
+ * This creates a clear visual hierarchy: the quoted tweet reads as a
+ * secondary, subordinate embedded post — not a miniature copy of the parent.
  */
 export const QUOTED_TOKENS: TweetTokens = {
   avatar: { size: 24 }, // .size-6
   typography: {
-    bodySize: 15, // SAME as parent
-    bodyLineHeight: 20, // SAME as parent
+    bodySize: 14, // smaller than parent (15px)
+    bodyLineHeight: 18, // proportionally smaller (14 * 1.286 ≈ 18)
     bodyLetterSpacing: "normal",
-    displayNameSize: 15,
+    displayNameSize: 14, // smaller than parent
     displayNameWeight: 700,
-    usernameSize: 15,
+    usernameSize: 14, // smaller than parent
     usernameWeight: 400,
-    metadataSize: 13,
+    metadataSize: 12, // smaller than parent (13px)
     paragraphSpacing: 0.4,
   },
   spacing: {
@@ -133,7 +140,7 @@ export const QUOTED_TOKENS: TweetTokens = {
   icons: {
     logoSize: 0, // no X logo on quoted tweets
     footerIconSize: 0, // no footer icons
-    verifiedBadgeSize: 15,
+    verifiedBadgeSize: 14, // slightly smaller badge
   },
 };
 

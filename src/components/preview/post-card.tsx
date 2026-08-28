@@ -219,16 +219,17 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
           marginTop: tokens.spacing.footerTopMargin,
           display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap",
         }}>
-          {/* Engagement icons — gap of 40px between groups (matches X.com) */}
-          <div style={{ display: "flex", alignItems: "center", gap: 40 }}>
+          {/* Engagement icons — X.com uses size-10 (40px) buttons with -m-2 (-8px margin),
+              giving ~24px visual gap between groups. We use 24px gap. */}
+          <div style={{ display: "flex", alignItems: "center", gap: 24 }}>
             <TwitterIcons.Comment size={tokens.icons.footerIconSize} color={colors.textMuted} count={c.metrics.replies} />
             <TwitterIcons.Repost size={tokens.icons.footerIconSize} color={colors.textMuted} count={c.metrics.reposts} />
             <TwitterIcons.Like size={tokens.icons.footerIconSize} color={colors.textMuted} count={c.metrics.likes} />
           </div>
-          {/* Timestamp + views — same font size as body text (15px on X.com) */}
+          {/* Timestamp + views — 15px (text-body, same as X.com) */}
           <div style={{
             display: "flex", alignItems: "center", gap: 4,
-            color: colors.time, fontSize: tokens.typography.bodySize, fontVariantNumeric: "tabular-nums",
+            color: colors.time, fontSize: 15, fontVariantNumeric: "tabular-nums",
           }}>
             {mainTimeLabel && <span>{mainTimeLabel}</span>}
             {mainTimeLabel && mainDateLabel && <span>·</span>}
