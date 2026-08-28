@@ -690,3 +690,22 @@ Work Log:
 
 - Export: 1650×1803 (550×601 at 3x DPR) — portrait, mobile-width, dynamic height.
 - Lint clean.
+
+---
+Task ID: 14
+Agent: main (super-z)
+Task: Fix quoted tweet avatar alignment + padding scale 50-180%.
+
+Work Log:
+- Fixed quoted tweet avatar alignment:
+  * The 24px quoted avatar was aligned to flex-start (top of text), leaving the username line hanging below the avatar
+  * Changed to alignItems: "center" for nested (quoted) tweets so the 24px avatar is vertically centered against the 2-line text block (display name + @username)
+  * Parent avatar (40px) keeps flex-start alignment since it's tall enough to span both lines
+  * Verified: vision analysis confirms the avatar is now "vertically centered against the two-line text block"
+
+- Fixed padding scale range:
+  * Changed from 50-200% to 50-180% (per user request)
+  * Default remains at 100% which gives 16px horizontal / 12px vertical padding
+  * Updated PADDING_RANGE in themes.ts
+
+- Lint clean. Export verified: 1650×1803 (550×601 at 3x DPR).
