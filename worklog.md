@@ -737,3 +737,22 @@ Work Log:
 
 - All spacing values verified to be used by PostCard (checked every tokens.spacing reference)
 - Lint clean. Export verified at default 100%.
+
+---
+Task ID: 16
+Agent: main (super-z)
+Task: Authentic X.com engagement icons with hover/active states.
+
+Work Log:
+- Verified that our SVG paths are EXACT matches to X.com's production icons (icon-reply-stroke, icon-retweet-stroke, icon-heart-stroke, icon-bar-chart)
+- Rewrote twitter-icons.tsx with proper interactive states:
+  * Normal state: muted gray (#536471 — X.com's text-gray-700)
+  * Hover state: icon changes color (reply=blue #1D9BF0, repost=green #00BA7C, like=pink #F91880) — matches X.com's actual hover colors
+  * Active state: icon uses filled variant + colored count (like=filled heart in pink, repost=green)
+  * Like has a FILLED heart path (LIKE_FILLED_PATH) for the active/liked state — the actual solid-fill heart X.com uses
+- Icons use fill="currentColor" with viewBox="0 0 24 24" — exact X.com attributes
+- Icon size: 18px (matching X.com's ~1.125rem), count font: 13px, gap: 4px
+- Smooth color transition (0.15s ease) on hover — matches X.com's micro-interaction feel
+- Icons are recognizable without dominating the tweet — counts remain secondary (13px vs 15px body)
+- Verified: vision analysis confirms "authentic to the current X.com design system" with "correct stroke-style fill paths"
+- Lint clean. Export verified at 1650×1803.
