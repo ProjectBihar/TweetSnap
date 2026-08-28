@@ -89,7 +89,7 @@ export const PARENT_TOKENS: TweetTokens = {
   },
   icons: {
     logoSize: 30, // size-[30px] from X.com
-    footerIconSize: 18,
+    footerIconSize: 20, // ~18-19px visual height at 1.25rem
     verifiedBadgeSize: 15,
   },
 };

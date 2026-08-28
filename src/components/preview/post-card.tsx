@@ -211,22 +211,24 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
         </a>
       )}
 
-      {/* FOOTER — parent only: reply, repost, like icons + timestamp + views */}
+      {/* FOOTER — parent only: reply, repost, like icons + timestamp + views
+          No border-top separator (matches X.com — footer flows naturally
+          below the content with just margin). */}
       {!nested && (
         <div style={{
           marginTop: tokens.spacing.footerTopMargin,
-          paddingTop: tokens.spacing.footerPaddingTop,
-          borderTop: `1px solid ${colors.border}`,
           display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap",
         }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
+          {/* Engagement icons — gap of 40px between groups (matches X.com) */}
+          <div style={{ display: "flex", alignItems: "center", gap: 40 }}>
             <TwitterIcons.Comment size={tokens.icons.footerIconSize} color={colors.textMuted} count={c.metrics.replies} />
             <TwitterIcons.Repost size={tokens.icons.footerIconSize} color={colors.textMuted} count={c.metrics.reposts} />
             <TwitterIcons.Like size={tokens.icons.footerIconSize} color={colors.textMuted} count={c.metrics.likes} />
           </div>
+          {/* Timestamp + views — same font size as body text (15px on X.com) */}
           <div style={{
             display: "flex", alignItems: "center", gap: 4,
-            color: colors.time, fontSize: tokens.typography.metadataSize, fontVariantNumeric: "tabular-nums",
+            color: colors.time, fontSize: tokens.typography.bodySize, fontVariantNumeric: "tabular-nums",
           }}>
             {mainTimeLabel && <span>{mainTimeLabel}</span>}
             {mainTimeLabel && mainDateLabel && <span>·</span>}
