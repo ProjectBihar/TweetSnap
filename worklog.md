@@ -709,3 +709,31 @@ Work Log:
   * Updated PADDING_RANGE in themes.ts
 
 - Lint clean. Export verified: 1650×1803 (550×601 at 3x DPR).
+
+---
+Task ID: 15
+Agent: main (super-z)
+Task: Refactor padding control into a true scaling system — proportional scaling of ALL internal spacing, 50-180% range, 100% default.
+
+Work Log:
+- Rewrote scaleTokens() in tweet-tokens.ts to scale ALL spacing values proportionally with the padding multiplier — not just cardPaddingX/Y, but also:
+  * authorGap (gap between avatar and text block)
+  * bodyTopMargin (gap between author row and body text)
+  * mediaTopMargin (gap above media)
+  * quoteTopMargin (gap above quoted tweet)
+  * footerTopMargin (gap above footer)
+  * footerPaddingTop (padding inside footer)
+  * X logo position (offset from cardPaddingY + cardPaddingX)
+
+- Updated PADDING_RANGE in themes.ts: min=50, max=180, step=2 (was 50-200)
+- Updated PADDING_RANGE.step to 1 in PaddingControl for smooth continuous movement
+- Updated PaddingControl to display the raw percentage directly (no conversion needed since the value IS the percentage)
+- Default state: padding=100, which gives 16px/12px (X.com baseline)
+
+- Scale math verified:
+  * 50% → 8px/6px padding, 5px gaps (compact)
+  * 100% → 16px/12px padding, 10px gaps (baseline)
+  * 180% → 29px/22px padding, 18px gaps (spacious)
+
+- All spacing values verified to be used by PostCard (checked every tokens.spacing reference)
+- Lint clean. Export verified at default 100%.

@@ -31,8 +31,8 @@ export type TweetTokens = {
   spacing: {
     cardPaddingX: number; // horizontal padding (px-horizontal)
     cardPaddingY: number; // vertical padding (py-vertical)
-    authorGap: number;
-    bodyTopMargin: number;
+    authorGap: number;     // gap between avatar and text block
+    bodyTopMargin: number; // gap between author row and body text
     mediaTopMargin: number;
     quoteTopMargin: number;
     footerTopMargin: number;
@@ -45,7 +45,7 @@ export type TweetTokens = {
     nestedBorderRadius: number;
   };
   icons: {
-    logoSize: number; // X logo (size-[30px] from X.com)
+    logoSize: number;
     footerIconSize: number;
     verifiedBadgeSize: number;
   };
@@ -64,33 +64,33 @@ export const PARENT_TOKENS: TweetTokens = {
     bodySize: 15, // .text-body
     bodyLineHeight: 20, // .text-body line-height (1.333 ratio)
     bodyLetterSpacing: "normal",
-    displayNameSize: 15, // .text-body
-    displayNameWeight: 700, // font-bold
-    usernameSize: 15, // .text-body
-    usernameWeight: 400, // font-normal
-    metadataSize: 13, // metadata text
+    displayNameSize: 15,
+    displayNameWeight: 700,
+    usernameSize: 15,
+    usernameWeight: 400,
+    metadataSize: 13,
     paragraphSpacing: 0.4,
   },
   spacing: {
     cardPaddingX: 16, // .px-horizontal
     cardPaddingY: 12, // .py-vertical
-    authorGap: 10, // gap-2.5 (X.com uses 10px between avatar and text)
-    bodyTopMargin: 10, // gap between author row and body text
+    authorGap: 10,
+    bodyTopMargin: 10,
     mediaTopMargin: 10,
     quoteTopMargin: 10,
     footerTopMargin: 12,
     footerPaddingTop: 10,
   },
   card: {
-    borderRadius: 16, // rounded-2xl
+    borderRadius: 16,
     borderWidth: 1,
-    mediaBorderRadius: 12, // rounded-xl for media
+    mediaBorderRadius: 12,
     nestedBorderRadius: 12,
   },
   icons: {
     logoSize: 30, // size-[30px] from X.com
-    footerIconSize: 18, // ~1.125rem (size-[1.125rem])
-    verifiedBadgeSize: 15, // ~1em at text-body size
+    footerIconSize: 18,
+    verifiedBadgeSize: 15,
   },
 };
 
@@ -102,14 +102,14 @@ export const PARENT_TOKENS: TweetTokens = {
  * smaller avatar, and tighter padding, NOT from smaller text.
  */
 export const QUOTED_TOKENS: TweetTokens = {
-  avatar: { size: 24 }, // .size-6 — NOT 32px!
+  avatar: { size: 24 }, // .size-6
   typography: {
     bodySize: 15, // SAME as parent
     bodyLineHeight: 20, // SAME as parent
     bodyLetterSpacing: "normal",
-    displayNameSize: 15, // SAME as parent
+    displayNameSize: 15,
     displayNameWeight: 700,
-    usernameSize: 15, // SAME as parent
+    usernameSize: 15,
     usernameWeight: 400,
     metadataSize: 13,
     paragraphSpacing: 0.4,
@@ -125,7 +125,7 @@ export const QUOTED_TOKENS: TweetTokens = {
     footerPaddingTop: 0,
   },
   card: {
-    borderRadius: 12, // smaller than parent
+    borderRadius: 12,
     borderWidth: 1,
     mediaBorderRadius: 12,
     nestedBorderRadius: 10,
@@ -133,7 +133,7 @@ export const QUOTED_TOKENS: TweetTokens = {
   icons: {
     logoSize: 0, // no X logo on quoted tweets
     footerIconSize: 0, // no footer icons
-    verifiedBadgeSize: 15, // same badge size
+    verifiedBadgeSize: 15,
   },
 };
 
@@ -143,14 +143,28 @@ export function getTokens(variant: TweetVariant): TweetTokens {
 
 /**
  * Scale tokens by the user's textSize and padding slider values.
- * The slider controls the PARENT tokens; quoted tokens scale proportionally
- * but maintain their relative differences.
+ *
+ * TEXT SIZE SLIDER (12-44px):
+ *   Multiplies font sizes and avatar/icon dimensions proportionally.
+ *
+ * PADDING SLIDER (50-180%):
+ *   Scales ALL internal spacing proportionally — not just card padding,
+ *   but every gap: author gap, body top margin, media top margin,
+ *   quote top margin, footer top margin, footer padding top.
+ *   This ensures the entire card breathes uniformly.
+ *
+ *   At 100% → baseline X.com values (16px/12px padding, 10px gaps).
+ *   At 50%  → compact layout (8px/6px padding, 5px gaps).
+ *   At 180% → spacious layout (29px/22px padding, 18px gaps).
  */
 export function scaleTokens(
   tokens: TweetTokens,
   textSizeMultiplier: number,
   paddingMultiplier: number
 ): TweetTokens {
+  // Clamp padding multiplier to valid range.
+  const pMul = Math.max(0.5, Math.min(1.8, paddingMultiplier));
+
   return {
     ...tokens,
     typography: {
@@ -162,17 +176,27 @@ export function scaleTokens(
       metadataSize: Math.max(10, Math.round(tokens.typography.metadataSize * textSizeMultiplier)),
     },
     spacing: {
-      ...tokens.spacing,
-      cardPaddingX: Math.max(8, Math.round(tokens.spacing.cardPaddingX * paddingMultiplier)),
-      cardPaddingY: Math.max(8, Math.round(tokens.spacing.cardPaddingY * paddingMultiplier)),
+      // ALL spacing values scale proportionally with the padding multiplier.
+      cardPaddingX: Math.max(4, Math.round(tokens.spacing.cardPaddingX * pMul)),
+      cardPaddingY: Math.max(4, Math.round(tokens.spacing.cardPaddingY * pMul)),
+      authorGap: Math.max(2, Math.round(tokens.spacing.authorGap * pMul)),
+      bodyTopMargin: Math.max(2, Math.round(tokens.spacing.bodyTopMargin * pMul)),
+      mediaTopMargin: Math.max(2, Math.round(tokens.spacing.mediaTopMargin * pMul)),
+      quoteTopMargin: Math.max(0, Math.round(tokens.spacing.quoteTopMargin * pMul)),
+      footerTopMargin: Math.max(0, Math.round(tokens.spacing.footerTopMargin * pMul)),
+      footerPaddingTop: Math.max(0, Math.round(tokens.spacing.footerPaddingTop * pMul)),
     },
     avatar: {
       size: Math.round(tokens.avatar.size * Math.min(textSizeMultiplier, 1.2)),
     },
     icons: {
       ...tokens.icons,
-      logoSize: tokens.icons.logoSize > 0 ? Math.round(tokens.icons.logoSize * Math.min(textSizeMultiplier, 1.2)) : 0,
-      footerIconSize: tokens.icons.footerIconSize > 0 ? Math.round(tokens.icons.footerIconSize * Math.min(textSizeMultiplier, 1.2)) : 0,
+      logoSize: tokens.icons.logoSize > 0
+        ? Math.round(tokens.icons.logoSize * Math.min(textSizeMultiplier, 1.2))
+        : 0,
+      footerIconSize: tokens.icons.footerIconSize > 0
+        ? Math.round(tokens.icons.footerIconSize * Math.min(textSizeMultiplier, 1.2))
+        : 0,
       verifiedBadgeSize: Math.round(tokens.icons.verifiedBadgeSize * Math.min(textSizeMultiplier, 1.2)),
     },
   };
