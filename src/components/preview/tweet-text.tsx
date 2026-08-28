@@ -206,8 +206,9 @@ function TweetTextBase({
             key={i}
             style={{
               margin: 0,
-              // Add vertical spacing between paragraphs (but not after last).
-              marginBottom: i < paragraphs.length - 1 ? `${fontSize * 0.6}px` : 0,
+              // Tight paragraph spacing — match Twitter's actual density.
+              // Use fontSize * 0.4 (was 0.6) for less airy spacing.
+              marginBottom: i < paragraphs.length - 1 ? `${fontSize * 0.4}px` : 0,
               whiteSpace: "pre-wrap",
             }}
           >

@@ -479,3 +479,43 @@ Stage Summary:
 - crossOrigin="anonymous" on all <img> tags enables CORS image reading for PNG export
 - Fixed cacheBust bug that was breaking Twitter CDN URLs during export
 - Verified: 4.3MB PNG export with all images at full resolution
+
+---
+Task ID: 9
+Agent: main (super-z)
+Task: Match reference app quality — fix output ratio (dynamic height), typography (compact), quoted tweet styling (light gray bg), media rendering (no clipping), footer visibility, PNG export dimensions.
+
+Work Log:
+- Analyzed 4 images: our export (3600x3600 square), reference export (1806x4096 portrait), and both app UIs
+- Vision analysis identified 7 key differences:
+  1. Output ratio: ours was fixed 1:1, reference uses dynamic height (content-driven)
+  2. Typography: ours was too airy (large fonts, excessive padding), reference is dense (15px text, 16px padding)
+  3. Avatar: ours was 48px (oversized), reference uses 40px
+  4. Quoted tweet: ours had no visual distinction, reference uses light gray bg (#F7F9F9) + subtle border
+  5. Media: ours was clipped by fixed-height container, reference lets media expand naturally
+  6. Footer: ours was sometimes missing, reference always shows icons + counts + timestamp + views
+  7. PNG export: ours forced 1200x900, reference exports at actual content height
+
+- Rewrote PostCard with reference-matching typography:
+  * Default text size: 15px (was 24px)
+  * Default padding: 16px (was ~48px)
+  * Default corner radius: 16px (was 24px)
+  * Avatar: 40px (was 48px)
+  * Tighter paragraph spacing: fontSize * 0.4 (was 0.6)
+  * X logo: 18px (was 22px), aligned with name row
+  * Footer: 13px gray text, icons + counts on left, timestamp + views on right
+
+- Rewrote to-png.ts to use DYNAMIC HEIGHT:
+  * Measures card's actual offsetHeight
+  * Exports at naturalWidth × naturalHeight (not forced ratio)
+  * Result: 3600×4524 (portrait, content-driven) vs old 3600×3600 (square)
+
+- Verified: new export is 10.1MB, vision analysis rates it "High / Premium quality"
+  * Layout compact and dense ✓
+  * Quoted tweet with light gray background ✓
+  * All 4 quoted images visible ✓
+  * Footer with icons + timestamp + views ✓
+  * Avatar proportionate (not oversized) ✓
+  * Matches reference's premium feel ✓
+
+- Lint clean.

@@ -85,10 +85,10 @@ export const DEFAULT_EDITOR_STATE: EditorState = {
   },
   appearance: {
     theme: "light",
-    curve: 24,
+    curve: 16,
     logoStyle: "current",
     style: "standard",
-    textSize: 24,
+    textSize: 15,
     padding: 100,
   },
   thread: {

@@ -23,7 +23,7 @@ type Props = {
 function AvatarBase({ author, theme, size = "standard" }: Props) {
   const [errored, setErrored] = useState(false);
 
-  const px = size === "small" ? 20 : size === "compact" ? 32 : 48;
+  const px = size === "small" ? 20 : size === "compact" ? 32 : 40;
   const fallbackInitial = (author.name || author.username || "?")
     .charAt(0)
     .toUpperCase();
