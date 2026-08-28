@@ -84,7 +84,53 @@ export function chooseFullText(raw: RawTweet): { text: string; source: string } 
 
   // Sort longest first.
   candidates.sort((a, b) => b.text.length - a.text.length);
-  return candidates[0];
+  const winner = candidates[0];
+
+  // Strip t.co URLs that point to media (images/videos) or quoted tweets.
+  // These are already rendered visually (images, quoted card), so leaving
+  // them in the text produces broken-looking output like
+  // "https://t.co/ABC https://t.co/DEF" at the end.
+  const cleanedText = stripMediaUrls(winner.text, raw);
+
+  return { text: cleanedText, source: winner.source };
+}
+
+/**
+ * Strip t.co URLs from tweet text that correspond to media items or quoted
+ * tweets. These are already rendered visually (images, quoted card), so
+ * leaving them in the text produces broken-looking output.
+ */
+function stripMediaUrls(text: string, raw: RawTweet): string {
+  if (!text) return text;
+
+  const urlsToRemove: string[] = [];
+
+  // Media URLs (from entities.media)
+  for (const m of raw.entities?.media || []) {
+    if (m.url) urlsToRemove.push(m.url);
+  }
+
+  // Quote tweet URLs — URLs that point to a twitter/x.com status
+  for (const u of raw.entities?.urls || []) {
+    if (/\/status\/\d+/.test(u.expanded_url || "")) {
+      if (u.url) urlsToRemove.push(u.url);
+    }
+  }
+
+  if (urlsToRemove.length === 0) return text;
+
+  // Remove each t.co URL from the text.
+  let result = text;
+  for (const url of urlsToRemove) {
+    // Use a global regex to remove all occurrences of this URL
+    const escapedUrl = url.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    result = result.replace(new RegExp(escapedUrl, "g"), "");
+  }
+
+  // Clean up: remove trailing whitespace, trailing newlines, double spaces
+  result = result.replace(/[ \t]+/g, " ").replace(/\n[ \t]+/g, "\n").trim();
+
+  return result;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

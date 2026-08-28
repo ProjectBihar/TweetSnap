@@ -519,3 +519,44 @@ Work Log:
   * Matches reference's premium feel ✓
 
 - Lint clean.
+
+---
+Task ID: 10
+Agent: main (super-z)
+Task: Refine tweet renderer — strip t.co URLs, establish parent vs quoted hierarchy with design tokens, username below display name in quoted tweet, modest typography difference.
+
+Work Log:
+- Fixed t.co URL stripping in normalize.ts:
+  * Added stripMediaUrls() function that removes t.co URLs corresponding to media items and quoted tweets from the text
+  * Uses entities.media and entities.urls to identify which t.co URLs to remove
+  * Cleans up trailing whitespace and double spaces after removal
+  * Verified: main tweet text now ends with "creative." instead of "creative. https://t.co/MSWBkODBWdt.co/MSWBkODBWd"
+
+- Created design tokens system (src/config/tweet-tokens.ts):
+  * PARENT_TOKENS: avatar 40px, body 15px, name 15px, handle 15px, footer 13px, padding 16px, logo 18px
+  * QUOTED_TOKENS: avatar 32px, body 14px, name 14px, handle 14px, metadata 12px, padding 12px, no logo, no footer
+  * Key principle: only MODEST typography difference (14px vs 15px). Secondary feel comes from card border, smaller avatar, tighter spacing — NOT from tiny text.
+  * scaleTokens() applies user's textSize and padding slider values proportionally
+
+- Rewrote PostCard to use design tokens:
+  * Parent tweet uses PARENT_TOKENS, quoted tweet uses QUOTED_TOKENS
+  * Both share the same vertical hierarchy: display name + verified badge on top, @username below
+  * Quoted tweet shows date inline after @username: "@david_perell · Aug 26, 2026"
+  * Quoted tweet has no X logo, no footer engagement row
+  * Quoted tweet has light gray bg (#F7F9F9) + subtle border + 12px radius
+
+- Updated Avatar component to accept customSize prop (from design tokens)
+- Updated TweetText to accept lineHeight and paragraphSpacing props
+- Updated MediaBlock to accept borderRadius prop
+
+- Verified end-to-end:
+  * Main tweet text ends cleanly without t.co URLs ✓
+  * Quoted tweet: display name on top, @username · date below ✓
+  * Quoted body text only modestly smaller (14px vs 15px) ✓
+  * Light gray bg + border on quoted tweet ✓
+  * Smaller avatar in quoted tweet (32px vs 40px) ✓
+  * All 4 images visible ✓
+  * Footer with icons + timestamp + views ✓
+  * Export: 3600×5064 (portrait, dynamic height) at 11.9MB ✓
+
+- Lint clean.

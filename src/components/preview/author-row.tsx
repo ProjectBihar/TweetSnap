@@ -7,23 +7,27 @@ type Props = {
   author: Pick<Author, "name" | "username" | "avatarUrl" | "verified" | "verifiedVariant">;
   theme: "light" | "dark";
   size?: "standard" | "compact" | "small";
+  /** Override the size with a custom px value (takes precedence over `size`). */
+  customSize?: number;
 };
 
 /**
  * Avatar — circular profile image with graceful fallback to initial placeholder.
  *
  * Sizes (px diameter):
- *   - standard: 48 (parent tweet)
- *   - compact: 32 (quoted tweet, thread sub-posts)
- *   - small:   20 (quoted tweet header in minimalist mode)
+ *   - standard: 40 (parent tweet)
+ *   - compact: 32 (quoted tweet)
+ *   - small:   20 (minimalist mode)
+ *
+ * Use `customSize` to set an exact pixel size from design tokens.
  *
  * Image onError → hide the img and show a colored circle with the author's
  * first initial, so layout never collapses.
  */
-function AvatarBase({ author, theme, size = "standard" }: Props) {
+function AvatarBase({ author, theme, size = "standard", customSize }: Props) {
   const [errored, setErrored] = useState(false);
 
-  const px = size === "small" ? 20 : size === "compact" ? 32 : 40;
+  const px = customSize ?? (size === "small" ? 20 : size === "compact" ? 32 : 40);
   const fallbackInitial = (author.name || author.username || "?")
     .charAt(0)
     .toUpperCase();

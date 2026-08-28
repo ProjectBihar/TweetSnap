@@ -9,6 +9,8 @@ type Props = {
   theme: "light" | "dark";
   /** Scale factor for sizing (quoted tweets render slightly smaller). */
   scale?: number;
+  /** Border radius in px (default 16). */
+  borderRadius?: number;
 };
 
 /**
@@ -25,13 +27,12 @@ type Props = {
  *
  * Image onError → graceful fallback to a placeholder so layout never breaks.
  */
-function MediaBlockBase({ media, theme, scale = 1 }: Props) {
+function MediaBlockBase({ media, theme, scale = 1, borderRadius = 16 }: Props) {
   const [errored, setErrored] = useState<Record<string, boolean>>({});
 
   if (!media || media.length === 0) return null;
 
   const count = media.length;
-  const borderRadius = 16;
   const gap = 2;
 
   const placeholderBg = theme === "dark" ? "#1F2026" : "#F1EEE5";

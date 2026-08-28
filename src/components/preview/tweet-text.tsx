@@ -143,6 +143,10 @@ type TweetTextProps = {
   textColor: string;
   /** Font size in px. */
   fontSize: number;
+  /** Line height (default 1.4). */
+  lineHeight?: number;
+  /** Paragraph spacing multiplier on fontSize (default 0.4). */
+  paragraphSpacing?: number;
   /** Optional font weight (default 400). */
   fontWeight?: number;
   /** Optional className override. */
@@ -177,6 +181,8 @@ function TweetTextBase({
   accentColor,
   textColor,
   fontSize,
+  lineHeight = 1.4,
+  paragraphSpacing = 0.4,
   fontWeight = 400,
   className,
 }: TweetTextProps) {
@@ -192,7 +198,7 @@ function TweetTextBase({
         color: textColor,
         fontSize,
         fontWeight,
-        lineHeight: 1.4,
+        lineHeight,
         letterSpacing: "-0.01em",
         whiteSpace: "pre-wrap",
         wordBreak: "break-word",
@@ -207,8 +213,7 @@ function TweetTextBase({
             style={{
               margin: 0,
               // Tight paragraph spacing — match Twitter's actual density.
-              // Use fontSize * 0.4 (was 0.6) for less airy spacing.
-              marginBottom: i < paragraphs.length - 1 ? `${fontSize * 0.4}px` : 0,
+              marginBottom: i < paragraphs.length - 1 ? `${fontSize * paragraphSpacing}px` : 0,
               whiteSpace: "pre-wrap",
             }}
           >

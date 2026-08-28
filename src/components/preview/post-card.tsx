@@ -3,12 +3,17 @@
 import { forwardRef, memo } from "react";
 import type { EditorState } from "@/models/editor";
 import type { PostModel } from "@/models/post";
-import { formatTimeLabel, formatDateLabel, formatRelativeTime, formatCount } from "@/lib/sanitize";
+import { formatTimeLabel, formatDateLabel, formatCount } from "@/lib/sanitize";
 import { Avatar } from "./author-row";
 import { MediaBlock } from "./media-block";
 import { TweetText } from "./tweet-text";
 import { VerifiedBadge, CardLogo } from "./verified-badge";
 import { TwitterIcons } from "./twitter-icons";
+import {
+  getTokens,
+  scaleTokens,
+  type TweetTokens,
+} from "@/config/tweet-tokens";
 
 type CardProps = {
   state: EditorState;
@@ -89,14 +94,18 @@ function resolveContent(state: EditorState, post: PostModel | null | undefined) 
 /**
  * The canonical PostCard — pure/presentational, mirrors a real X/Twitter post.
  *
- * Typography and spacing match the reference app (twittersnaps.vercel.app):
- *   - Avatar: 40px (compact, not oversized)
- *   - Display name: 15px bold
- *   - Username: 15px regular, gray, below display name
- *   - Tweet body: 15px, line-height 1.4, tight paragraph spacing
- *   - Quoted tweet: light gray bg (#F7F9F9), 12px padding, 12px radius
- *   - Footer: 13px gray, icons + counts + timestamp + views
- *   - Card padding: 16px (tight, not 24-32px)
+ * DESIGN SYSTEM:
+ *   Parent tweets and quoted tweets use DISTINCT design tokens (see
+ *   tweet-tokens.ts). The visual hierarchy comes from:
+ *     - Card border + light gray bg on quoted tweets
+ *     - Smaller avatar on quoted tweets (32px vs 40px)
+ *     - Tighter spacing/padding on quoted tweets
+ *     - Modest typography difference (14px vs 15px body — NOT dramatic)
+ *
+ * QUOTED TWEET LAYOUT:
+ *   The quoted tweet has display name + verified badge on top,
+ *   @username · date below — same vertical hierarchy as the parent,
+ *   just more compact.
  *
  * CRITICAL:
  *   - NO overflow:hidden, NO max-height, NO line-clamp.
@@ -109,24 +118,20 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
 ) {
   const { appearance, thread } = state;
   const isDark = appearance.theme === "dark";
-  const showMinimalist = appearance.style === "minimalist";
   const colors = getColors(appearance.theme);
 
+  // Get design tokens for this variant (parent vs quoted).
+  const variant = nested ? "quoted" : "parent";
+  const baseTokens = getTokens(variant);
+
+  // Scale tokens by the user's slider values.
+  // textSize slider: 12-44px, default 15. Multiplier = textSize / 15.
+  // padding slider: 50-200%, default 100. Multiplier = padding / 100.
+  const textSizeMultiplier = appearance.textSize / 15;
+  const paddingMultiplier = appearance.padding / 100;
+  const tokens = scaleTokens(baseTokens, textSizeMultiplier, paddingMultiplier);
+
   const c = resolveContent(state, post);
-
-  // Typography — match the reference's compact, dense feel.
-  // Base text size comes from the slider (12-44px), but we scale it to feel
-  // like Twitter's actual 15px body text at the default setting.
-  // For nested quoted tweets, use 0.9x scale (slightly smaller).
-  const depthScale = nested ? 0.9 : 1;
-  const baseTextSize = Math.max(12, Math.round(appearance.textSize * depthScale));
-  const authorNameSize = Math.max(13, Math.round(baseTextSize * 0.65));
-  const handleSize = Math.max(12, Math.round(baseTextSize * 0.6));
-  const footerSize = Math.max(11, Math.round(baseTextSize * 0.55));
-
-  // Card padding — tight, matching the reference (16px default).
-  // The slider controls this (50-200%), with 100% = 16px.
-  const cardPadding = nested ? 12 : Math.round(16 * (appearance.padding / 100));
 
   // Time/date labels.
   const mainTimeLabel = post ? formatTimeLabel(c.createdAt) : state.content.timeLabel;
@@ -140,8 +145,8 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
       style={{
         background: nested ? colors.quotedBg : colors.bg,
         color: colors.text,
-        borderRadius: nested ? 12 : appearance.curve,
-        padding: cardPadding,
+        borderRadius: nested ? tokens.card.nestedBorderRadius : appearance.curve,
+        padding: tokens.spacing.cardPadding,
         width: "100%",
         height: fillContainer && !nested ? "100%" : "auto",
         boxSizing: "border-box",
@@ -153,18 +158,18 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
           : asExportTarget
             ? "0 4px 24px rgba(0,0,0,0.12)"
             : "0 1px 3px rgba(0,0,0,0.06), 0 1px 2px rgba(0,0,0,0.04)",
-        border: nested ? `1px solid ${colors.border}` : `1px solid ${colors.border}`,
+        border: `1px solid ${colors.border}`,
         position: "relative",
       }}
     >
-      {/* Logo (top-right) — only on the main (non-nested) card.
-          Aligned with the display-name row. */}
-      {!nested && (
+      {/* X logo (top-right) — only on the main (non-nested) card.
+          Aligned with the display-name row. Size is a design token. */}
+      {!nested && tokens.icons.logoSize > 0 && (
         <div
           style={{
             position: "absolute",
-            top: cardPadding + 8,
-            right: cardPadding,
+            top: tokens.spacing.cardPadding + 8,
+            right: tokens.spacing.cardPadding,
             width: 28,
             height: 28,
             borderRadius: 999,
@@ -178,15 +183,22 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
             logoStyle={appearance.logoStyle}
             color={colors.textMuted}
             birdColor={colors.birdBlue}
-            size={18}
+            size={tokens.icons.logoSize}
           />
         </div>
       )}
 
-      {/* HEADER ROW
-          Avatar (left, 40px) + (Display Name + verified badge on top, @username below)
-          No timestamp here — timestamp goes in the footer. */}
-      <div style={{ display: "flex", alignItems: "flex-start", gap: 10, paddingRight: nested ? 0 : 32 }}>
+      {/* ─── AUTHOR ROW ───
+          Avatar + (Display Name + verified badge on top, @username below)
+          For quoted tweets: same vertical hierarchy, just more compact.
+          No timestamp in the header — timestamp goes in the footer (parent)
+          or below the username (quoted). */}
+      <div style={{
+        display: "flex",
+        alignItems: "flex-start",
+        gap: tokens.spacing.authorGap,
+        paddingRight: nested ? 0 : 32,
+      }}>
         <Avatar
           author={{
             name: c.displayName,
@@ -196,16 +208,17 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
             verifiedVariant: c.verifiedVariant,
           }}
           theme={appearance.theme}
-          size={nested ? "compact" : "standard"}
+          size={tokens.avatar.size <= 24 ? "small" : tokens.avatar.size <= 36 ? "compact" : "standard"}
+          customSize={tokens.avatar.size}
         />
         <div style={{ display: "flex", flexDirection: "column", minWidth: 0, flex: 1, gap: 1 }}>
-          {/* Top line: Display name + verified badge (+ inline date for quoted tweets) */}
+          {/* Top line: Display name + verified badge */}
           <div style={{ display: "flex", alignItems: "center", gap: 3, flexWrap: "wrap" }}>
             <span
               style={{
-                fontWeight: 700,
+                fontWeight: tokens.typography.displayNameWeight,
                 color: colors.text,
-                fontSize: authorNameSize,
+                fontSize: tokens.typography.displayNameSize,
                 whiteSpace: "nowrap",
                 overflow: "hidden",
                 textOverflow: "ellipsis",
@@ -216,79 +229,79 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
             </span>
             {c.verified && (
               <VerifiedBadge
-                size={Math.round(authorNameSize * 0.9)}
+                size={tokens.icons.verifiedBadgeSize}
                 variant={c.verifiedVariant || "blue"}
               />
             )}
-            {/* For nested quoted tweets: show @username + date inline on the same row */}
-            {nested && (
+          </div>
+          {/* Bottom line: @username (+ date for quoted tweets) */}
+          <div style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 3,
+            color: colors.textMuted,
+            fontSize: tokens.typography.usernameSize,
+            fontWeight: tokens.typography.usernameWeight,
+          }}>
+            <span>@{c.username || "username"}</span>
+            {/* For quoted tweets: show date inline after username */}
+            {nested && quotedDateLabel && (
               <>
-                <span style={{ color: colors.textMuted, fontSize: handleSize }}>
-                  @{c.username || "username"}
-                </span>
-                {quotedDateLabel && (
-                  <>
-                    <span style={{ color: colors.textMuted, fontSize: handleSize }}>·</span>
-                    <span style={{ color: colors.textMuted, fontSize: handleSize }}>
-                      {quotedDateLabel}
-                    </span>
-                  </>
-                )}
-              </>
-            )}
-            {/* Minimalist relative time (only on main tweet) */}
-            {showMinimalist && !nested && c.createdAt && (
-              <>
-                <span style={{ color: colors.textMuted, fontSize: handleSize }}>·</span>
-                <span style={{ color: colors.textMuted, fontSize: handleSize }}>
-                  {formatRelativeTime(c.createdAt)}
-                </span>
+                <span>·</span>
+                <span>{quotedDateLabel}</span>
               </>
             )}
           </div>
-          {/* Bottom line: @username (only on the main tweet; nested already shows it inline above) */}
-          {!nested && (
-            <span style={{ color: colors.textMuted, fontSize: handleSize, fontWeight: 400 }}>
-              @{c.username || "username"}
-            </span>
-          )}
         </div>
       </div>
 
-      {/* "Replying to @user" indicator */}
+      {/* "Replying to @user" indicator (parent only) */}
       {c.inReplyToUsername && !nested && (
-        <div style={{ marginTop: 6, color: colors.textMuted, fontSize: Math.max(12, baseTextSize * 0.65), paddingLeft: 50 }}>
+        <div style={{
+          marginTop: 6,
+          color: colors.textMuted,
+          fontSize: tokens.typography.metadataSize,
+          paddingLeft: tokens.avatar.size + tokens.spacing.authorGap,
+        }}>
           Replying to{" "}
           <span style={{ color: colors.birdBlue }}>@{c.inReplyToUsername}</span>
         </div>
       )}
 
-      {/* Tweet body — tight line-height, proper paragraph spacing */}
+      {/* ─── TWEET BODY ───
+          Parent: 15px (or scaled). Quoted: 14px (or scaled).
+          Modest difference — both fully readable. */}
       {(c.text || "").length > 0 && (
-        <div style={{ marginTop: 10, paddingRight: nested ? 0 : 0 }}>
+        <div style={{ marginTop: tokens.spacing.bodyTopMargin }}>
           <TweetText
             text={c.text}
             accentColor={colors.birdBlue}
             textColor={colors.text}
-            fontSize={baseTextSize}
+            fontSize={tokens.typography.bodySize}
+            lineHeight={tokens.typography.bodyLineHeight}
+            paragraphSpacing={tokens.typography.paragraphSpacing}
           />
         </div>
       )}
 
-      {/* Media (own tweet) — proper grid, no clipping */}
+      {/* Media (own tweet) */}
       {c.media.length > 0 && (
-        <div style={{ marginTop: 10 }}>
+        <div style={{ marginTop: tokens.spacing.mediaTopMargin }}>
           <MediaBlock
             media={c.media}
             theme={appearance.theme}
-            scale={nested ? 0.75 : 1}
+            borderRadius={tokens.card.mediaBorderRadius}
           />
         </div>
       )}
 
-      {/* Quoted tweet — RECURSIVE nested PostCard with light gray bg */}
+      {/* ─── QUOTED TWEET ───
+          Recursive nested PostCard with its own design tokens.
+          The light gray bg + border + smaller avatar + tighter spacing
+          make it feel secondary — NOT the text size (which is only
+          modestly smaller). */}
       {thread.showQuotedPost && c.quotedPost && (
-        <div style={{ marginTop: 10 }}>
+        <div style={{ marginTop: tokens.spacing.quoteTopMargin }}>
           <PostCard
             state={state}
             post={c.quotedPost}
@@ -298,7 +311,7 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
         </div>
       )}
 
-      {/* Link card (unfurl) */}
+      {/* Link card (unfurl) — parent only */}
       {c.card && !nested && (
         <a
           href={c.card.url}
@@ -306,9 +319,9 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
           rel="noopener noreferrer"
           style={{
             display: "block",
-            marginTop: 10,
+            marginTop: tokens.spacing.mediaTopMargin,
             border: `1px solid ${colors.border}`,
-            borderRadius: 12,
+            borderRadius: tokens.card.mediaBorderRadius,
             overflow: "hidden",
             background: colors.quotedBg,
             textDecoration: "none",
@@ -346,16 +359,14 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
         </a>
       )}
 
-      {/* FOOTER (only on the main tweet, not nested)
-          Layout per the reference:
-            Left side:  💬 4   🔁 19   ❤️ 106     (engagement icons + counts)
-            Right side: 11:07 PM · Aug 27, 2026 · 3.6K Views   (timestamp + views)
-          Minimalist mode: just inline text counts. */}
+      {/* ─── FOOTER (parent only) ───
+          Engagement icons + counts on left, timestamp + views on right.
+          Quoted tweets have no footer. */}
       {!nested && (
         <div
           style={{
-            marginTop: 12,
-            paddingTop: 10,
+            marginTop: tokens.spacing.footerTopMargin,
+            paddingTop: tokens.spacing.footerPaddingTop,
             borderTop: `1px solid ${colors.border}`,
             display: "flex",
             alignItems: "center",
@@ -366,11 +377,27 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
         >
           {/* Left: engagement icons + counts */}
           <div style={{ display: "flex", alignItems: "center", gap: 20 }}>
-            <TwitterIcons.Comment size={16} color={colors.textMuted} count={c.metrics.replies} />
-            <TwitterIcons.Repost size={16} color={colors.textMuted} count={c.metrics.reposts} />
-            <TwitterIcons.Like size={16} color={colors.textMuted} count={c.metrics.likes} />
+            <TwitterIcons.Comment
+              size={tokens.icons.footerIconSize}
+              color={colors.textMuted}
+              count={c.metrics.replies}
+            />
+            <TwitterIcons.Repost
+              size={tokens.icons.footerIconSize}
+              color={colors.textMuted}
+              count={c.metrics.reposts}
+            />
+            <TwitterIcons.Like
+              size={tokens.icons.footerIconSize}
+              color={colors.textMuted}
+              count={c.metrics.likes}
+            />
             {c.metrics.bookmarks !== undefined && (
-              <TwitterIcons.Bookmark size={16} color={colors.textMuted} count={c.metrics.bookmarks} />
+              <TwitterIcons.Bookmark
+                size={tokens.icons.footerIconSize}
+                color={colors.textMuted}
+                count={c.metrics.bookmarks}
+              />
             )}
           </div>
 
@@ -380,18 +407,12 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
             alignItems: "center",
             gap: 4,
             color: colors.time,
-            fontSize: footerSize,
+            fontSize: tokens.typography.metadataSize,
             fontVariantNumeric: "tabular-nums",
           }}>
-            {mainTimeLabel && (
-              <span>{mainTimeLabel}</span>
-            )}
-            {mainTimeLabel && mainDateLabel && (
-              <span>·</span>
-            )}
-            {mainDateLabel && (
-              <span>{mainDateLabel}</span>
-            )}
+            {mainTimeLabel && <span>{mainTimeLabel}</span>}
+            {mainTimeLabel && mainDateLabel && <span>·</span>}
+            {mainDateLabel && <span>{mainDateLabel}</span>}
             {c.metrics.views !== undefined && (
               <>
                 <span>·</span>
@@ -401,23 +422,6 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
               </>
             )}
           </div>
-        </div>
-      )}
-
-      {/* Minimalist inline metrics — only when minimalist AND not nested */}
-      {showMinimalist && !nested && (
-        <div style={{
-          marginTop: 6,
-          color: colors.textMuted,
-          fontSize: footerSize,
-          display: "flex",
-          flexWrap: "wrap",
-          gap: "2px 12px",
-        }}>
-          {c.metrics.replies !== undefined && <span>{c.metrics.replies} replies</span>}
-          {c.metrics.reposts !== undefined && <span>{c.metrics.reposts} reposts</span>}
-          {c.metrics.likes !== undefined && <span>{c.metrics.likes} likes</span>}
-          {c.metrics.views !== undefined && <span>{formatCount(c.metrics.views)} views</span>}
         </div>
       )}
     </div>
