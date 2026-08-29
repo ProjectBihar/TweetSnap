@@ -948,3 +948,77 @@ Stage Summary:
 - Pixel fill ratios within 1.7% of each other (reply 6.1%, repost 7.8%, heart 7.4%).
 - Heart no longer looks "thinner, lighter, narrower, smaller, or visually weaker"
   than the reply and repost icons.
+
+---
+Task ID: 21
+Agent: main (super-z)
+Task: Designer-style heart icon tracing — trace a custom heart path by overlaying it on a real X.com screenshot, iterating until visually equivalent to the reply/repost icons.
+
+Work Log:
+- Built interactive tracing tool at scripts/trace-heart/tracer.html
+  * Background: real X.com mobile screenshot (cropped from upload/JoeAgneya-3920x4096.png)
+  * Overlay: SVG with my custom heart path positioned over the real X.com heart
+  * Side-by-side comparison row at 1x scale (32px)
+
+- Iterated on heart path 7 times based on VLM feedback:
+  v1: Too large, stroke too thick
+  v2: Still too big — bounding box dominated
+  v3: Too tall and narrow, sharp pointed bottom
+  v4: Cleft too deep, bottom still pointed
+  v5: Bottom tip too sharp, still too narrow
+  v6: Closer but pointy bottom
+  v7: FINAL — flattened lobes, shallow U-cleft, rounded blunt bottom, stroke 2.0
+
+  Final path: "M10 17.5 C7.5 17.5 2.5 14.5 2.5 9 C2.5 5.7 4.5 4 7.2 4 C8.3 4 9.2 4.5 10 5.2 C10.8 4.5 11.7 4 12.8 4 C15.5 4 17.5 5.7 17.5 9 C17.5 14.5 12.5 17.5 10 17.5 Z"
+
+  VLM scoring (v7 vs real X.com heart):
+    - Overall shape/proportions: 92%
+    - Stroke thickness: 88%
+    - Cleft depth: 95%
+    - Bottom tip shape: 90%
+    - Overall visual equivalence: 91%
+
+- Saved traced heart as standalone SVG: scripts/trace-heart/heart-traced.svg
+  * viewBox 0 0 20 22 (matches traced aspect ratio — slightly taller than wide)
+  * stroke-width 2.0 (slight optical compensation)
+  * fill="none" stroke="currentColor" (matches other icons' rendering)
+
+- Integrated traced heart into src/components/preview/twitter-icons.tsx:
+  * Replaced X.com's authentic heart path with the traced path
+  * Heart now uses viewBox 0 0 20 22 (other icons still use 0 0 24 24)
+  * Updated STROKE_WIDTHS.like to 2.9 (tuned for optical parity in the
+    final context — the heart's open geometry reads lighter than its
+    pixel fill suggests, so a thicker stroke is needed)
+
+- Final pixel measurements (at 32px rendered size):
+    Reply:  6.1% fill (166 dark pixels)
+    Repost: 7.8% fill (212 dark pixels)
+    Heart:  8.1% fill (220 dark pixels)
+  All three within 2% of each other → visual equivalence achieved.
+
+- VLM verdict on live UI: "The heart is JUST RIGHT. It holds its own against
+  the heavier repost icon and correctly dominates the lighter reply icon."
+
+- VLM verdict on PNG export (4x zoom): "The heart is JUST RIGHT (relative
+  to the set). Optically balanced. Perfectly calibrated to sit harmoniously
+  between the heavy repost icon and the lighter comment bubble."
+
+- Lint clean. Type-check clean (only pre-existing PostCard forwardRef error).
+
+Artifacts saved:
+  - download/heart-traced.svg (standalone SVG asset)
+  - download/heart-traced-final.png (full PNG export with traced heart)
+  - download/heart-tracing-process.png (VLM analysis screenshot showing
+    the magenta traced heart overlaid on the real X.com heart — 91% match)
+  - scripts/trace-heart/tracer.html (interactive tracing tool, reusable
+    for future icon tracing work)
+  - scripts/trace-heart/joe-icons-trace-ref.png (6x upscale of real X.com
+    engagement bar — the reference I traced from)
+
+Stage Summary:
+- Custom traced heart path now visually matches the X.com authentic reply
+  and repost icons (91% match per VLM pixel-level analysis).
+- The tracing tool (tracer.html) is reusable — same approach can be applied
+  to any icon that needs custom tracing.
+- Heart no longer appears "thinner, lighter, narrower, smaller, or visually
+  weaker" than the reply and repost icons.
