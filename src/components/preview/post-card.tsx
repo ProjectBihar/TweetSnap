@@ -260,10 +260,11 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
             <TwitterIcons.Repost size={tokens.icons.footerIconSize} color={colors.textMuted} count={c.metrics.reposts} />
             <TwitterIcons.Like size={tokens.icons.footerIconSize} color={colors.textMuted} count={c.metrics.likes} />
           </div>
-          {/* Timestamp + views — 15px (text-body, same as X.com) */}
+          {/* Timestamp + views — 12px, matching the engagement icon count font size
+              (X.com production uses font-size:12px for all footer metrics) */}
           <div style={{
             display: "flex", alignItems: "center", gap: 4,
-            color: colors.time, fontSize: 15, fontVariantNumeric: "tabular-nums",
+            color: colors.time, fontSize: 12, fontVariantNumeric: "tabular-nums",
           }}>
             {mainTimeLabel && <span>{mainTimeLabel}</span>}
             {mainTimeLabel && mainDateLabel && <span>·</span>}
