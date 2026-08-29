@@ -95,16 +95,20 @@ function EngagementIcon({
     >
       {useStroke ? (
         // Heart outline: stroke-based (no fill, stroke=currentColor)
+        // viewBox is padded by 2 on each side to prevent stroke clipping
+        // at the SVG viewport boundary. The path coordinates are offset by -2
+        // to center the heart within the expanded viewBox.
         <svg
           width={size}
           height={size}
-          viewBox="0 0 24 24"
+          viewBox="-2 -2 28 28"
           fill="none"
           stroke="currentColor"
           strokeWidth={1.8}
           strokeLinejoin="round"
+          strokeLinecap="round"
           aria-hidden
-          style={{ display: "block", flexShrink: 0 }}
+          style={{ display: "block", flexShrink: 0, overflow: "visible" }}
         >
           <path d={path} />
         </svg>
