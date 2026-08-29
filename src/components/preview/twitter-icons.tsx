@@ -77,6 +77,10 @@ type IconProps = {
   active?: boolean;
   /** Override the muted/base color (used when not active). Useful for dark mode. */
   color?: string;
+  /** Font size (px) for the count number. Scales with text size slider. */
+  countFontSize?: number;
+  /** Gap (px) between the icon and its count number. Scales with text+padding. */
+  countGap?: number;
   style?: CSSProperties;
 };
 
@@ -84,10 +88,12 @@ type IconVariant = "reply" | "repost" | "like" | "bookmark" | "views" | "share";
 
 function EngagementIcon({
   variant,
-  size = 22,
+  size = 18,
   count,
   active = false,
   color,
+  countFontSize = 12,
+  countGap = 4,
   style,
 }: IconProps & {
   variant: IconVariant;
@@ -115,7 +121,7 @@ function EngagementIcon({
       style={{
         display: "inline-flex",
         alignItems: "center",
-        gap: 4,
+        gap: countGap,
         cursor: "pointer",
         color: currentColor,
         transition: "color 0.15s ease",
@@ -141,7 +147,7 @@ function EngagementIcon({
       </svg>
       {count !== undefined && count !== null && (
         <span style={{
-          fontSize: 12, // X.com production: font-size:12px on count text
+          fontSize: countFontSize,
           color: "inherit",
           fontVariantNumeric: "tabular-nums",
           fontWeight: 400,

@@ -253,18 +253,16 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
           marginTop: tokens.spacing.footerTopMargin,
           display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap",
         }}>
-          {/* Engagement icons — X.com production uses column-gap:12px between
-              metric groups (icon+count). Icon size 18px, count font-size 12px. */}
-          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <TwitterIcons.Comment size={tokens.icons.footerIconSize} color={colors.textMuted} count={c.metrics.replies} />
-            <TwitterIcons.Repost size={tokens.icons.footerIconSize} color={colors.textMuted} count={c.metrics.reposts} />
-            <TwitterIcons.Like size={tokens.icons.footerIconSize} color={colors.textMuted} count={c.metrics.likes} />
+          {/* Engagement icons — gap between metric groups scales with text+padding */}
+          <div style={{ display: "flex", alignItems: "center", gap: tokens.spacing.footerGroupGap }}>
+            <TwitterIcons.Comment size={tokens.icons.footerIconSize} color={colors.textMuted} count={c.metrics.replies} countFontSize={tokens.typography.footerMetricSize} countGap={tokens.spacing.iconCountGap} />
+            <TwitterIcons.Repost size={tokens.icons.footerIconSize} color={colors.textMuted} count={c.metrics.reposts} countFontSize={tokens.typography.footerMetricSize} countGap={tokens.spacing.iconCountGap} />
+            <TwitterIcons.Like size={tokens.icons.footerIconSize} color={colors.textMuted} count={c.metrics.likes} countFontSize={tokens.typography.footerMetricSize} countGap={tokens.spacing.iconCountGap} />
           </div>
-          {/* Timestamp + views — 12px, matching the engagement icon count font size
-              (X.com production uses font-size:12px for all footer metrics) */}
+          {/* Timestamp + views — font size scales with text size (footerMetricSize token) */}
           <div style={{
-            display: "flex", alignItems: "center", gap: 4,
-            color: colors.time, fontSize: 12, fontVariantNumeric: "tabular-nums",
+            display: "flex", alignItems: "center", gap: tokens.spacing.iconCountGap,
+            color: colors.time, fontSize: tokens.typography.footerMetricSize, fontVariantNumeric: "tabular-nums",
           }}>
             {mainTimeLabel && <span>{mainTimeLabel}</span>}
             {mainTimeLabel && mainDateLabel && <span>·</span>}
