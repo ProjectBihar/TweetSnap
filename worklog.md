@@ -828,3 +828,59 @@ Work Log:
   7. Quoted tweet hierarchy: body 14px/18px, metadata 12px, avatar 24px — all smaller than parent
 
 - Lint clean. All pixel deviations now ≤ 1px.
+
+---
+Task ID: 19
+Agent: main (super-z)
+Task: Fix broken heart icon — right side had a 90-degree notch. User provided heart-3510.svg with the proper outline shape.
+
+Work Log:
+- Root cause: HEART_PATH was a FILLED heart path being rendered with STROKE
+  (fill=none, stroke=currentColor, stroke-width=1.8). When html-to-image rasterized
+  the stroked path, the right side (where the path's start and end meet at the top
+  of the right lobe) produced a sharp 90-degree notch — visible in both the live
+  UI screenshot and the exported PNG.
+
+- User provided /home/z/my-project/upload/heart-3510.svg — a proper heart OUTLINE
+  shape with TWO subpaths:
+    1. OUTER subpath traces the outer edge of the heart
+    2. INNER subpath traces the inner edge (creating a hole via fill-rule="nonzero")
+  Combined with fill-rule="nonzero" and fill="currentColor", this produces a clean
+  outline heart with NO stroke, NO notch, NO artifact.
+
+- Verified the user-provided SVG renders perfectly clean via Playwright snapshot
+  + VLM analysis: "smooth, continuous black line forming a classic heart shape...
+   No gaps, interruptions, or irregularities in the outline."
+
+- Changes to src/components/preview/twitter-icons.tsx:
+  * Added HEART_OUTLINE_PATH — combined outer+inner subpaths from the user's SVG,
+    coordinates 0–90 (matches the source SVG's transform scale of 2.81 on a 256
+    viewBox → 90-unit base coordinate system).
+  * Added HEART_FILLED_PATH — just the OUTER subpath, for the active (liked) state.
+  * Removed stroke-based rendering entirely (useStroke flag gone).
+  * Heart uses viewBox="0 0 90 90" + fillRule="nonzero" + fill="currentColor".
+  * Other icons unchanged (viewBox 0 0 24 24, fillRule="evenodd", fill="currentColor").
+  * Refactored EngagementIcon: single <svg> block, pathData lookup table.
+  * Added `color` prop to IconProps (was being passed by post-card.tsx but missing
+    from the type — pre-existing TS error now fixed). Useful for dark mode theming
+    where MUTED_COLOR (#536471) is too dark.
+
+- Verified fix in BOTH live UI and PNG export:
+  * Live UI (2x upscaled screenshot, VLM): "smooth, complete, and unbroken outline...
+    No Notches or Jagged Edges... No Gaps or Breaks... identical to the standard
+    X.com (Twitter) heart icon"
+  * PNG export via html-to-image (Playwright-triggered download, VLM): "smooth,
+    complete heart outline... No Notches or Jagged Edges... No Breaks or Gaps...
+    no visible aliasing or stair-stepping... identical to the current standard
+    X (Twitter) 'Like' icon"
+
+- Artifact saved: download/heart-fix-verified.png (135KB, 550×601 @ 3x DPR = 1650×1803).
+
+- Lint: pre-existing TS errors (PostCard forwardRef signature, examples/, skills/)
+  remain unchanged — none introduced by this fix. The post-card.tsx `color` prop
+  errors are now RESOLVED (color is a proper IconProps member).
+
+Stage Summary:
+- Heart icon notch FIXED. User-supplied SVG outline path (two subpaths + nonzero
+  fill rule) is the correct construction for a clean outline heart that survives
+  html-to-image rasterization without artifacts.
