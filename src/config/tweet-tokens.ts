@@ -89,7 +89,7 @@ export const PARENT_TOKENS: TweetTokens = {
   },
   icons: {
     logoSize: 30, // size-[30px] from X.com
-    footerIconSize: 22, // X.com engagement icons render at 22px
+    footerIconSize: 18, // X.com production: width="18" height="18" on engagement SVGs
     verifiedBadgeSize: 18.75, // X.com uses 1.25em height (r-1xvli5t) — 1.25 × 15px = 18.75px
   },
 };

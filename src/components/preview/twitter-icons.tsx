@@ -141,7 +141,7 @@ function EngagementIcon({
       </svg>
       {count !== undefined && count !== null && (
         <span style={{
-          fontSize: 15,
+          fontSize: 12, // X.com production: font-size:12px on count text
           color: "inherit",
           fontVariantNumeric: "tabular-nums",
           fontWeight: 400,
