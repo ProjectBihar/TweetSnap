@@ -85,7 +85,7 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
         position: "relative",
       }}
     >
-      {/* X logo — 30px, aligned with author row, parent only */}
+      {/* X logo — 27px (X.com production: width="27" height="27"), color rgb(29,29,31) */}
       {!nested && tokens.icons.logoSize > 0 && (
         <div style={{
           position: "absolute",
@@ -94,7 +94,7 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
         }} aria-hidden>
           <CardLogo
             logoStyle={appearance.logoStyle}
-            color={colors.textMuted}
+            color={appearance.theme === "dark" ? colors.textMuted : "rgb(29, 29, 31)"}
             birdColor={colors.birdBlue}
             size={tokens.icons.logoSize}
           />

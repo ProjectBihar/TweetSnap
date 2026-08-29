@@ -55,20 +55,21 @@ export function VerifiedBadge({
 
 /**
  * X logo — X.com's exact SVG path (icon-x).
- * Size: 30px (X.com uses size-[30px]).
- * Color: #536471 (text-gray-700).
+ * Size: 27px (X.com production: width="27" height="27").
+ * Color: rgb(29, 29, 31) by default (X.com's near-black).
+ * SVG attributes match X.com production: fill="none" on svg, fill="currentColor" on path.
  */
-export function XLogo({ color, size = 30 }: { color: string; size?: number }) {
+export function XLogo({ color, size = 27 }: { color: string; size?: number }) {
   return (
     <svg
       width={size}
       height={size}
       viewBox="0 0 24 24"
-      fill="currentColor"
+      fill="none"
       aria-hidden
       style={{ color, display: "block" }}
     >
-      <path d="M21.742 21.75l-7.563-11.179 7.056-8.321h-2.456l-5.691 6.714-4.54-6.714H2.359l7.29 10.776L2.25 21.75h2.456l6.035-7.118 4.818 7.118h6.191-.008zM7.739 3.818L18.81 20.182h-2.447L5.29 3.818h2.447z" />
+      <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817-5.963 6.817H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" fill="currentColor" />
     </svg>
   );
 }
@@ -89,7 +90,7 @@ export function CardLogo({
   logoStyle,
   color,
   birdColor,
-  size = 30,
+  size = 27,
 }: {
   logoStyle: "current" | "classic";
   color: string;

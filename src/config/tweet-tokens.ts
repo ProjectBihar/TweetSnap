@@ -88,7 +88,7 @@ export const PARENT_TOKENS: TweetTokens = {
     nestedBorderRadius: 12,
   },
   icons: {
-    logoSize: 30, // size-[30px] from X.com
+    logoSize: 27, // X.com production: width="27" height="27" on X logo SVG
     footerIconSize: 18, // X.com production: width="18" height="18" on engagement SVGs
     verifiedBadgeSize: 18.75, // X.com uses 1.25em height (r-1xvli5t) — 1.25 × 15px = 18.75px
   },
