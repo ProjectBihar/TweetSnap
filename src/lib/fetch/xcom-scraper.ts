@@ -39,6 +39,7 @@ export type ScrapedMetrics = {
   likes?: number;
   bookmarks?: number;
   quotes?: number;
+  views?: number;
 };
 
 export type ScrapedArticle = {
@@ -105,6 +106,9 @@ function extractMetricsFromHtml(html: string): ScrapedMetrics | undefined {
   const likes = /favorite_count:(\d+)/.exec(block)?.[1];
   const bookmarks = /bookmark_count:(\d+)/.exec(block)?.[1];
   const quotes = /quote_count:(\d+)/.exec(block)?.[1];
+  // view_count may be in the ApiCounts block or in a separate
+  // "views":{"count":N} JSON object elsewhere in the HTML.
+  const views = /view_count:(\d+)/.exec(block)?.[1];
 
   const metrics: ScrapedMetrics = {};
   if (replies) metrics.replies = Number(replies);
@@ -112,6 +116,31 @@ function extractMetricsFromHtml(html: string): ScrapedMetrics | undefined {
   if (likes) metrics.likes = Number(likes);
   if (bookmarks) metrics.bookmarks = Number(bookmarks);
   if (quotes) metrics.quotes = Number(quotes);
+  if (views) metrics.views = Number(views);
+
+  // Also try extracting views from the separate "views":{"count":N} pattern
+  // (X.com sometimes stores view counts separately from ApiCounts).
+  if (!metrics.views) {
+    const viewsMatch = /"views"\s*:\s*\{\s*"count"\s*:\s*(\d+)\s*\}/.exec(html);
+    if (viewsMatch) {
+      metrics.views = Number(viewsMatch[1]);
+    }
+  }
+
+  // X.com's server-rendered HTML shows view counts in the analytics bar as:
+  //   <span ...>91</span><span ...>Views</span>
+  // The number is in a bold span immediately before the "Views" label span.
+  // This is the most reliable source for view counts on logged-out pages.
+  if (!metrics.views) {
+    const viewsTextMatch = />(\d[\d.,]*)<\/span><span[^>]*>Views</.exec(html);
+    if (viewsTextMatch) {
+      const numStr = viewsTextMatch[1].replace(/[.,]/g, "");
+      const num = Number(numStr);
+      if (!isNaN(num) && num > 0) {
+        metrics.views = num;
+      }
+    }
+  }
 
   return Object.keys(metrics).length > 0 ? metrics : undefined;
 }

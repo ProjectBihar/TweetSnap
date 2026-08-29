@@ -258,6 +258,9 @@ async function fetchTweetEnriched(
           if (post.metrics.bookmarks === undefined && scrapeResult.metrics.bookmarks !== undefined) {
             post.metrics.bookmarks = scrapeResult.metrics.bookmarks;
           }
+          if (post.metrics.views === undefined && scrapeResult.metrics.views !== undefined) {
+            post.metrics.views = scrapeResult.metrics.views;
+          }
           console.log(
             `[fetch] merged scraped metrics:`,
             JSON.stringify(post.metrics)
