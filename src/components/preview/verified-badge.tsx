@@ -1,6 +1,7 @@
 "use client";
 
 import { memo } from "react";
+import { BrandingMode } from "@/models/editor";
 
 /**
  * X.com authentic icon set — EXACT SVG paths from X.com's production icons.
@@ -75,33 +76,61 @@ export function XLogo({ color, size = 27 }: { color: string; size?: number }) {
 }
 
 /**
- * Twitter bird logo — for "classic" logo style.
+ * Classic Twitter bird logo — the original Twitter logo (pre-X rebrand).
+ * Renders at 18×18 px (per user spec) using the classic bird path.
+ * Color defaults to Twitter blue (#1DA1F2), overridable via `color`.
+ *
+ * Asset: public/twitter.svg (same path data, used for static asset reference).
  */
-export function TwitterBirdLogo({ color, size = 30 }: { color: string; size?: number }) {
+export function TwitterBirdLogo({ color = "#1DA1F2", size = 18 }: { color?: string; size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden style={{ color, display: "block" }}>
-      <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden
+      style={{ color, display: "block" }}
+    >
+      <path d="M23.953 4.57a10 10 0 01-2.825.775 4.958 4.958 0 002.163-2.723 10.054 10.054 0 01-3.127 1.184 4.92 4.92 0 00-8.384 4.482C7.69 8.095 4.067 6.13 1.64 3.162a4.822 4.822 0 00-.666 2.475c0 1.71.87 3.213 2.188 4.096a4.904 4.904 0 01-2.228-.616v.06a4.923 4.923 0 003.946 4.827 4.996 4.996 0 01-2.212.085 4.937 4.937 0 004.604 3.417 9.868 9.868 0 01-6.102 2.105c-.39 0-.779-.023-1.17-.067a13.995 13.995 0 007.557 2.209c9.054 0 13.999-7.496 13.999-13.986 0-.209 0-.42-.015-.63A9.936 9.936 0 0024 4.59l-.047-.02z" />
     </svg>
   );
 }
 
-/** Pick the right logo based on the appearance.logoStyle state. */
+/**
+ * Single resolver for which platform branding icon (if any) to render.
+ *
+ *   BrandingMode.TWITTER_BIRD → <TwitterBirdLogo /> (18×18, classic bird)
+ *   BrandingMode.X_LOGO       → <XLogo /> (27×27, official X logo)
+ *   BrandingMode.NONE         → null (no branding at all)
+ *
+ * This is the ONLY place that maps BrandingMode → rendered icon.
+ * post-card.tsx calls this helper; no duplicated rendering logic elsewhere.
+ */
 export function CardLogo({
-  logoStyle,
+  brandingMode,
   color,
   birdColor,
-  size = 27,
+  size,
 }: {
-  logoStyle: "current" | "classic";
+  brandingMode: BrandingMode;
+  /** Color for the X logo (near-black by default). */
   color: string;
-  birdColor: string;
+  /** Color for the classic Twitter bird (Twitter blue by default). */
+  birdColor?: string;
+  /** Optional size override. Each logo has its own default if omitted. */
   size?: number;
 }) {
-  return logoStyle === "classic" ? (
-    <TwitterBirdLogo color={birdColor} size={size} />
-  ) : (
-    <XLogo color={color} size={size} />
-  );
+  switch (brandingMode) {
+    case BrandingMode.TWITTER_BIRD:
+      return <TwitterBirdLogo color={birdColor} size={size ?? 18} />;
+    case BrandingMode.X_LOGO:
+      return <XLogo color={color} size={size ?? 27} />;
+    case BrandingMode.NONE:
+      return null;
+    default:
+      return null;
+  }
 }
 
 export default memo(VerifiedBadge);

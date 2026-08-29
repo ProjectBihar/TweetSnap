@@ -85,18 +85,19 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
         position: "relative",
       }}
     >
-      {/* X logo — 27px (X.com production: width="27" height="27"), color rgb(29,29,31) */}
-      {!nested && tokens.icons.logoSize > 0 && (
+      {/* Platform branding logo (X logo / Twitter bird / none).
+          Rendered for parent tweets only (not quoted).
+          When BrandingMode.NONE, renders nothing at all. */}
+      {!nested && appearance.brandingMode !== "none" && (
         <div style={{
           position: "absolute",
           top: tokens.spacing.cardPaddingY + 4,
           right: tokens.spacing.cardPaddingX,
         }} aria-hidden>
           <CardLogo
-            logoStyle={appearance.logoStyle}
+            brandingMode={appearance.brandingMode}
             color={appearance.theme === "dark" ? colors.textMuted : "rgb(29, 29, 31)"}
             birdColor={colors.birdBlue}
-            size={tokens.icons.logoSize}
           />
         </div>
       )}
@@ -117,7 +118,11 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
         display: "flex",
         alignItems: "center",
         gap: tokens.spacing.authorGap,
-        paddingRight: nested ? 0 : tokens.icons.logoSize > 0 ? tokens.icons.logoSize + 8 : 0,
+        // Reserve space on the right for the branding logo (X logo 27px or bird 18px).
+        // When BrandingMode.NONE, no space is reserved.
+        paddingRight: nested || appearance.brandingMode === "none"
+          ? 0
+          : tokens.icons.logoSize + 8,
       }}>
         <Avatar
           author={{

@@ -3,6 +3,7 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import type { EditorState, OutputRatioId, ExportFormat } from "@/models/editor";
+import { BrandingMode } from "@/models/editor";
 import { DEFAULT_EDITOR_STATE } from "@/models/editor";
 import type { PostModel } from "@/models/post";
 import { formatTimeLabel, formatDateLabel, clamp } from "@/lib/sanitize";
@@ -43,7 +44,7 @@ type Store = {
   // Field setters — appearance
   setTheme: (t: "light" | "dark") => void;
   setCurve: (n: number) => void;
-  setLogoStyle: (l: "classic" | "current") => void;
+  setBrandingMode: (m: BrandingMode) => void;
   setStylePreset: (s: "standard" | "minimalist") => void;
   setTextSize: (n: number) => void;
   setPadding: (n: number) => void;
@@ -146,8 +147,8 @@ export const useEditorStore = create<Store>()(
             appearance: { ...s.state.appearance, curve: clamp(n, CORNER_RADIUS_RANGE.min, CORNER_RADIUS_RANGE.max) },
           },
         })),
-      setLogoStyle: (logoStyle) =>
-        set((s) => ({ state: { ...s.state, appearance: { ...s.state.appearance, logoStyle } } })),
+      setBrandingMode: (brandingMode) =>
+        set((s) => ({ state: { ...s.state, appearance: { ...s.state.appearance, brandingMode } } })),
       setStylePreset: (style) =>
         set((s) => ({ state: { ...s.state, appearance: { ...s.state.appearance, style } } })),
       setTextSize: (n) =>
@@ -186,6 +187,25 @@ export const useEditorStore = create<Store>()(
           thread: s.state.thread,
         },
       }),
+      // Migrate legacy `logoStyle: "classic" | "current"` → `brandingMode`.
+      // Existing X-logo users (logoStyle: "current") → BrandingMode.X_LOGO.
+      // Existing classic-bird users (logoStyle: "classic") → BrandingMode.TWITTER_BIRD.
+      // State versions before this change don't have a `version` field, so we
+      // treat any state with `logoStyle` as v0 and migrate it to v1.
+      version: 1,
+      migrate: (persisted: any, version: number) => {
+        if (version < 1 && persisted?.state?.appearance) {
+          const app = persisted.state.appearance;
+          if ("logoStyle" in app && !("brandingMode" in app)) {
+            app.brandingMode =
+              app.logoStyle === "classic"
+                ? BrandingMode.TWITTER_BIRD
+                : BrandingMode.X_LOGO;
+            delete app.logoStyle;
+          }
+        }
+        return persisted;
+      },
       // Skip hydration during SSR to avoid mismatch.
       skipHydration: true,
     }

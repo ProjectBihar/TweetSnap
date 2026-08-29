@@ -2,32 +2,120 @@
 
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
-import { Sun, Moon, Twitter, X } from "lucide-react";
+import { Sun, Moon, Twitter, X, Ban } from "lucide-react";
 import { useEditorStore } from "@/store/editor-store";
 import { CORNER_RADIUS_RANGE } from "@/config/themes";
+import { BrandingMode } from "@/models/editor";
 import { cn } from "@/lib/utils";
 
 /**
- * Appearance — two single-pill flip buttons + a corner-curve slider.
+ * Branding selector — a 3-state radio-group for choosing which platform
+ * logo (if any) appears in the PostCard's top-right corner.
  *
- * 1. Theme flip pill: shows the CURRENT state ("☀ Light" / "🌙 Dark"),
- *    clicking flips it. Affects ONLY the tweet card — the page chrome
- *    (header, sidebar, preview background) stays on its current theme.
+ * Modes:
+ *   TWITTER_BIRD — Classic Twitter bird (18×18, Twitter blue)
+ *   X_LOGO       — Official X logo (27×27, near-black)
+ *   NONE         — No platform icon at all
  *
- * 2. Logo flip pill: shows the CURRENT state ("𝕏 Current" / "🐦 Classic"),
- *    clicking flips the close-button logo on the tweet card.
+ * Interaction:
+ *   - Radio-group semantics (only one active at a time)
+ *   - Arrow-key navigation between options
+ *   - Active state: filled background, high-contrast foreground
+ *   - Inactive state: neutral border, neutral background
+ *   - All buttons: same dimensions, border radius, hover/active/transition
  *
- * The pill displays both states stacked horizontally with a sliding highlight;
- * clicking anywhere on the pill flips to the opposite state.
+ * The Lucide Ban icon is used ONLY inside this selector UI (for the "None"
+ * option) — it never appears in the rendered PostCard.
+ */
+
+type BrandingOption = {
+  value: BrandingMode;
+  label: string;
+  ariaLabel: string;
+  icon: React.ReactNode;
+};
+
+const BRANDING_OPTIONS: BrandingOption[] = [
+  {
+    value: BrandingMode.TWITTER_BIRD,
+    label: "Bird",
+    ariaLabel: "Classic Twitter Bird",
+    icon: <Twitter size={14} />,
+  },
+  {
+    value: BrandingMode.X_LOGO,
+    label: "X",
+    ariaLabel: "X Logo",
+    icon: <X size={13} />,
+  },
+  {
+    value: BrandingMode.NONE,
+    label: "None",
+    ariaLabel: "No Platform Icon",
+    icon: <Ban size={14} />,
+  },
+];
+
+function BrandingSelector() {
+  const brandingMode = useEditorStore((s) => s.state.appearance.brandingMode);
+  const setBrandingMode = useEditorStore((s) => s.setBrandingMode);
+
+  const activeIndex = BRANDING_OPTIONS.findIndex((o) => o.value === brandingMode);
+
+  const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+      e.preventDefault();
+      const next = (activeIndex + 1) % BRANDING_OPTIONS.length;
+      setBrandingMode(BRANDING_OPTIONS[next].value);
+    } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const prev = (activeIndex - 1 + BRANDING_OPTIONS.length) % BRANDING_OPTIONS.length;
+      setBrandingMode(BRANDING_OPTIONS[prev].value);
+    }
+  };
+
+  return (
+    <div
+      role="radiogroup"
+      aria-label="Platform branding"
+      className="grid grid-cols-3 gap-1.5"
+      onKeyDown={handleKeyDown}
+    >
+      {BRANDING_OPTIONS.map((option) => {
+        const isActive = option.value === brandingMode;
+        return (
+          <button
+            key={option.value}
+            type="button"
+            role="radio"
+            aria-checked={isActive}
+            aria-label={option.ariaLabel}
+            onClick={() => setBrandingMode(option.value)}
+            className={cn(
+              "h-9 rounded-md border flex items-center justify-center gap-1.5 text-xs font-medium transition-all duration-200",
+              isActive
+                ? "bg-foreground text-background border-foreground"
+                : "bg-background text-foreground/70 border-border hover:border-foreground/40 hover:text-foreground"
+            )}
+          >
+            {option.icon}
+            <span>{option.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * Appearance — theme flip pill + branding radio-group + corner-curve slider.
  */
 export function AppearanceControls() {
   const appearance = useEditorStore((s) => s.state.appearance);
   const setTheme = useEditorStore((s) => s.setTheme);
-  const setLogoStyle = useEditorStore((s) => s.setLogoStyle);
   const setCurve = useEditorStore((s) => s.setCurve);
 
   const isDark = appearance.theme === "dark";
-  const isClassic = appearance.logoStyle === "classic";
 
   return (
     <section className="space-y-3" aria-label="Appearance">
@@ -77,47 +165,13 @@ export function AppearanceControls() {
         </p>
       </div>
 
-      {/* Logo flip pill */}
+      {/* Branding radio-group (3-state: Bird / X / None) */}
       <div className="space-y-1.5">
-        <Label className="text-xs text-muted-foreground">Logo</Label>
-        <button
-          type="button"
-          onClick={() => setLogoStyle(isClassic ? "current" : "classic")}
-          aria-label={`Logo: ${isClassic ? "Classic bird" : "Current X"} (click to flip)`}
-          aria-pressed={isClassic}
-          className={cn(
-            "relative w-full h-9 rounded-md border flex items-center text-xs font-medium overflow-hidden transition-colors",
-            "bg-background border-border"
-          )}
-        >
-          <div
-            className={cn(
-              "absolute inset-y-0.5 w-[calc(50%-2px)] rounded-[5px] bg-foreground transition-transform duration-200 ease-out",
-              isClassic ? "translate-x-[calc(100%+4px)]" : "translate-x-0.5"
-            )}
-          />
-          {/* X (Current) */}
-          <span
-            className={cn(
-              "relative z-10 flex-1 flex items-center justify-center gap-1.5 transition-colors",
-              !isClassic ? "text-background" : "text-foreground/70"
-            )}
-          >
-            <X size={13} /> Current
-          </span>
-          {/* Bird (Classic) */}
-          <span
-            className={cn(
-              "relative z-10 flex-1 flex items-center justify-center gap-1.5 transition-colors",
-              isClassic ? "text-background" : "text-foreground/70"
-            )}
-          >
-            <Twitter size={14} /> Classic
-          </span>
-        </button>
+        <Label className="text-xs text-muted-foreground">Branding</Label>
+        <BrandingSelector />
       </div>
 
-      {/* Corner curve slider (unchanged) */}
+      {/* Corner curve slider */}
       <div className="space-y-1.5">
         <div className="flex items-center justify-between">
           <Label htmlFor="curve-slider" className="text-xs text-muted-foreground">Corner curve</Label>

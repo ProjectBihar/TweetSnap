@@ -13,6 +13,25 @@ export type ExportFormat = "png" | "pdf" | "mp4";
 
 export type ThemeMode = "light" | "dark";
 
+/**
+ * BrandingMode — controls which platform logo (if any) is rendered on the
+ * PostCard's top-right corner.
+ *
+ *   TWITTER_BIRD — Classic Twitter bird logo (twitter.svg, 18×18px)
+ *   X_LOGO      — Official X logo (current default, preserved for existing users)
+ *   NONE        — No platform icon at all
+ *
+ * Migrates the legacy `logoStyle: "classic" | "current"` boolean pair into a
+ * three-state enum. Existing users with `logoStyle: "current"` map to X_LOGO;
+ * `logoStyle: "classic"` maps to TWITTER_BIRD.
+ */
+export enum BrandingMode {
+  TWITTER_BIRD = "twitter-bird",
+  X_LOGO = "x-logo",
+  NONE = "none",
+}
+
+/** @deprecated Use BrandingMode enum instead. Kept for migration only. */
 export type LogoStyle = "classic" | "current";
 
 export type StylePreset = "standard" | "minimalist";
@@ -49,7 +68,7 @@ export type EditorState = {
   appearance: {
     theme: ThemeMode;
     curve: number; // corner radius in px
-    logoStyle: LogoStyle;
+    brandingMode: BrandingMode;
     style: StylePreset;
     textSize: number; // px
     padding: number; // px
@@ -86,7 +105,7 @@ export const DEFAULT_EDITOR_STATE: EditorState = {
   appearance: {
     theme: "light",
     curve: 16,
-    logoStyle: "current",
+    brandingMode: BrandingMode.X_LOGO,
     style: "standard",
     textSize: 15,
     padding: 100,
