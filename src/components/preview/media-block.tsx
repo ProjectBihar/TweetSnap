@@ -16,12 +16,21 @@ type Props = {
 /**
  * Media block — renders 1, 2, 3, or 4+ images with Twitter-style grid layouts.
  *
- * Layout rules (matching Twitter):
- *   - 1 image: full width, height capped at 360px (Twitter caps at 506px
- *     but we cap smaller for compactness). Aspect ratio preserved.
- *   - 2 images: side-by-side, square crop (each 1:1).
- *   - 3 images: one large + two small in a grid.
- *   - 4+ images: 2×2 grid.
+ * Layout rules (matching X.com):
+ *
+ *   SINGLE IMAGE (count === 1):
+ *     - Full width, aspect ratio PRESERVED (no cropping)
+ *     - Height is natural (determined by aspect ratio)
+ *     - maxHeight caps very tall images at 506px (X.com's cap)
+ *     - objectFit: "contain" ensures the ENTIRE image is always visible
+ *     - This matches X.com's behavior — single images are NEVER cropped
+ *
+ *   MULTI-IMAGE GRIDS (count >= 2):
+ *     - 2 images: side-by-side, square crop (each 1:1)
+ *     - 3 images: one large + two small in a grid
+ *     - 4+ images: 2×2 grid
+ *     - Grid cells use objectFit: "cover" (X.com DOES crop grid images)
+ *     - Fixed cellHeight ensures uniform grid cell sizes
  *
  * Videos and GIFs render with a play overlay.
  *
@@ -43,11 +52,15 @@ function MediaBlockBase({ media, theme, scale = 1, borderRadius = 16 }: Props) {
   let gridTemplateRows: string;
   let cellSpans: Record<number, React.CSSProperties> = {};
   let cellHeight: string | number;
+  const isSingle = count === 1;
 
-  if (count === 1) {
+  if (isSingle) {
+    // Single image: natural aspect ratio, no fixed height.
+    // The container uses "auto" height so the image's aspect ratio
+    // determines the rendered height. maxHeight caps very tall images.
     gridTemplateColumns = "1fr";
     gridTemplateRows = "auto";
-    cellHeight = Math.round(360 * scale);
+    cellHeight = "auto";
   } else if (count === 2) {
     gridTemplateColumns = "1fr 1fr";
     gridTemplateRows = "auto";
@@ -82,6 +95,32 @@ function MediaBlockBase({ media, theme, scale = 1, borderRadius = 16 }: Props) {
         const isErrored = errored[m.url + idx];
         const span = cellSpans[idx] || {};
 
+        // For single images, use natural aspect ratio (no fixed height).
+        // For grids, use fixed cellHeight with objectFit: cover.
+        const containerMinHeight = isSingle
+          ? undefined
+          : typeof cellHeight === "number"
+            ? cellHeight
+            : 200;
+
+        // Image styling: single images use "contain" (no crop),
+        // grid images use "cover" (crop to fill cell).
+        const imgStyle: React.CSSProperties = isSingle
+          ? {
+              width: "100%",
+              height: "auto",
+              maxHeight: Math.round(506 * scale),
+              objectFit: "contain",
+              display: "block",
+            }
+          : {
+              width: "100%",
+              height: "100%",
+              objectFit: "cover",
+              display: "block",
+              maxHeight: typeof cellHeight === "number" ? cellHeight : undefined,
+            };
+
         if (isErrored) {
           return (
             <div
@@ -110,7 +149,7 @@ function MediaBlockBase({ media, theme, scale = 1, borderRadius = 16 }: Props) {
               position: "relative",
               background: placeholderBg,
               overflow: "hidden",
-              minHeight: typeof cellHeight === "number" ? cellHeight : 200,
+              minHeight: containerMinHeight,
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -122,13 +161,7 @@ function MediaBlockBase({ media, theme, scale = 1, borderRadius = 16 }: Props) {
               crossOrigin="anonymous"
               loading="lazy"
               onError={() => setErrored((p) => ({ ...p, [m.url + idx]: true }))}
-              style={{
-                width: "100%",
-                height: "100%",
-                objectFit: "cover",
-                display: "block",
-                maxHeight: typeof cellHeight === "number" ? cellHeight : undefined,
-              }}
+              style={imgStyle}
             />
             {isVideo && (
               <div
