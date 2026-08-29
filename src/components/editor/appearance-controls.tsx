@@ -2,30 +2,25 @@
 
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
-import { Sun, Moon, Twitter, X, Ban } from "lucide-react";
+import { Sun, Moon, Ban } from "lucide-react";
 import { useEditorStore } from "@/store/editor-store";
 import { CORNER_RADIUS_RANGE } from "@/config/themes";
 import { BrandingMode } from "@/models/editor";
+import { TwitterBirdLogo, XLogo } from "@/components/preview/verified-badge";
 import { cn } from "@/lib/utils";
 
 /**
  * Branding selector — a 3-state radio-group for choosing which platform
  * logo (if any) appears in the PostCard's top-right corner.
  *
- * Modes:
- *   TWITTER_BIRD — Classic Twitter bird (18×18, Twitter blue)
- *   X_LOGO       — Official X logo (27×27, near-black)
- *   NONE         — No platform icon at all
+ * The selector buttons show the ACTUAL logo assets (not Lucide proxies):
+ *   - Bird button → real TwitterBirdLogo SVG (same as rendered on the card)
+ *   - X button   → real XLogo SVG (same as rendered on the card)
+ *   - None button → Lucide Ban icon (represents "no logo" — there is no
+ *     real asset to show for absence)
  *
- * Interaction:
- *   - Radio-group semantics (only one active at a time)
- *   - Arrow-key navigation between options
- *   - Active state: filled background, high-contrast foreground
- *   - Inactive state: neutral border, neutral background
- *   - All buttons: same dimensions, border radius, hover/active/transition
- *
- * The Lucide Ban icon is used ONLY inside this selector UI (for the "None"
- * option) — it never appears in the rendered PostCard.
+ * All icons render at a uniform 15px size for visual consistency within
+ * the selector, regardless of their on-card render size (bird=18px, X=27px).
  */
 
 type BrandingOption = {
@@ -35,24 +30,26 @@ type BrandingOption = {
   icon: React.ReactNode;
 };
 
+const SELECTOR_ICON_SIZE = 15;
+
 const BRANDING_OPTIONS: BrandingOption[] = [
   {
     value: BrandingMode.TWITTER_BIRD,
     label: "Bird",
     ariaLabel: "Classic Twitter Bird",
-    icon: <Twitter size={14} />,
+    icon: <TwitterBirdLogo size={SELECTOR_ICON_SIZE} />,
   },
   {
     value: BrandingMode.X_LOGO,
     label: "X",
     ariaLabel: "X Logo",
-    icon: <X size={13} />,
+    icon: <XLogo color="currentColor" size={SELECTOR_ICON_SIZE} />,
   },
   {
     value: BrandingMode.NONE,
     label: "None",
     ariaLabel: "No Platform Icon",
-    icon: <Ban size={14} />,
+    icon: <Ban size={SELECTOR_ICON_SIZE} />,
   },
 ];
 
