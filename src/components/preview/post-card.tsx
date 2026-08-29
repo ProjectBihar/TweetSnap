@@ -121,29 +121,57 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
           theme={appearance.theme}
           customSize={tokens.avatar.size}
         />
+        {/* Text column — display name row + @username row.
+            minWidth: 0 lets the flex child shrink properly so text-overflow
+            ellipsis works on long display names. */}
         <div style={{ display: "flex", flexDirection: "column", minWidth: 0, flex: 1, gap: 0 }}>
-          {/* Display name + verified badge */}
-          <div style={{ display: "flex", alignItems: "center", gap: 3, flexWrap: "wrap" }}>
+          {/* Display name + verified badge row.
+              X.com uses display: flex; align-items: center on this row, with
+              margin-left: 2px on the badge (no gap utility — the 2px is
+              baked into the badge wrapper). We replicate exactly. */}
+          <div style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 0, // no gap — badge uses its own marginLeft: 2px
+            minHeight: tokens.typography.bodyLineHeight,
+          }}>
             <span style={{
               fontWeight: tokens.typography.displayNameWeight,
               color: colors.text,
               fontSize: tokens.typography.displayNameSize,
               lineHeight: `${tokens.typography.bodyLineHeight}px`,
-              whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", maxWidth: "60%",
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              flexShrink: 0,
+              maxWidth: "calc(100% - 30px)", // leave room for badge if present
             }}>
               {c.displayName || "Display Name"}
             </span>
-            {c.verified && <VerifiedBadge size={tokens.icons.verifiedBadgeSize} variant={c.verifiedVariant || "blue"} />}
+            {c.verified && (
+              <VerifiedBadge
+                size={tokens.icons.verifiedBadgeSize}
+                variant={c.verifiedVariant || "blue"}
+              />
+            )}
           </div>
-          {/* @username (+ date for quoted tweets) */}
+          {/* @username row — sibling div below the name row, same line-height. */}
           <div style={{
-            display: "flex", alignItems: "center", gap: 3,
+            display: "flex",
+            alignItems: "center",
+            gap: 3,
             color: colors.textMuted,
             fontSize: tokens.typography.usernameSize,
             fontWeight: tokens.typography.usernameWeight,
             lineHeight: `${tokens.typography.bodyLineHeight}px`,
           }}>
-            <span>@{c.username || "username"}</span>
+            <span style={{
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+            }}>
+              @{c.username || "username"}
+            </span>
             {nested && quotedDateLabel && (
               <>
                 <span>·</span>

@@ -1081,3 +1081,73 @@ Stage Summary:
 - Heart no longer has any notch, optical compensation, or custom tuning —
   just the authentic two-subpath path with fillRule="evenodd", exactly
   as X.com renders it.
+
+---
+Task ID: 23
+Agent: main (super-z)
+Task: Fix alignment of profile picture, display name, @username, and verified badge to match authentic X.com layout (per user-provided HTML).
+
+Work Log:
+- User provided the actual X.com production DOM HTML for the tweet header
+  (`<div class="css-g5y9jx r-18u37iz r-136ojw6">`) showing the full avatar +
+  display name + verified badge + @username layout.
+
+- Extracted X.com layout values from the HTML structure:
+  * Avatar: 40x40px (style="width: 40px; height: 40px;")
+  * Avatar-to-text gap: 8px (X.com's gap-2 utility class)
+  * Display name: 15px bold (color rgb(15, 20, 25))
+  * @username: 15px regular (color rgb(83, 100, 113))
+  * Display name + @username stacked vertically (flex-direction: column)
+  * Display name + verified badge in same row (align-items: center)
+  * Verified badge: viewBox 0 0 22 22, height 1.25em (X.com r-1xvli5t)
+                    = 1.25 × 15px = 18.75px (was using 15px — TOO SMALL)
+  * Display-name-to-badge gap: 2px (X.com r-1q142lx = margin-left: 2px)
+  * Parent avatar uses align-items: flex-start (top-aligned with display name)
+  * Quoted avatar (24px) uses align-items: center (vertically centered
+    against the 2-line text block)
+
+- Changes to src/config/tweet-tokens.ts:
+  * authorGap: 10 → 8 (matches X.com's gap-2)
+  * verifiedBadgeSize: 15 → 18.75 (X.com's 1.25em relative to 15px font)
+  * Quoted verifiedBadgeSize: 14 → 17.5 (1.25 × 14px = 17.5)
+
+- Changes to src/components/preview/post-card.tsx (author row):
+  * Removed flexWrap: "wrap" from name+badge row (was causing badge to wrap
+    to new line on narrow widths — X.com never wraps)
+  * Removed arbitrary maxWidth: "60%" on display name (was truncating too
+    aggressively; X.com uses overflow: hidden on the link wrapper instead)
+  * Changed gap from 3 to 0 between display name and badge (X.com uses
+    margin-left: 2px on the badge itself, baked into VerifiedBadge component)
+  * Added minHeight: bodyLineHeight on the name row to ensure consistent
+    height even when display name is missing
+  * Display name span now uses overflow: hidden + textOverflow: ellipsis
+    + maxWidth: calc(100% - 30px) to leave room for the badge
+  * @username span also gets overflow: hidden + textOverflow: ellipsis
+
+- Verified DOM measurements (at 1.46x preview scale):
+  * Avatar: x=73, y=180, 58x58 (40x40 base × 1.46 scale)
+  * Display name: x=143, y=180, 150x29 (top-aligned with avatar)
+  * @username: x=143, y=209, 152x29 (immediately below display name)
+  * Verified badge: x=296, y=181, 28x28 (19px base × 1.46 scale)
+  * Avatar-to-text gap: 12px at 1.46x = 8.2px base ✓ (matches X.com)
+  * Display-name-to-badge gap: 3px at 1.46x = 2px base ✓ (matches X.com)
+  * Badge vertically centered against display name (y=181 vs y=180)
+  * Display name uses fontWeight: 700 (bold) ✓ (matches X.com)
+
+- VLM verification (4x zoom on exported PNG):
+  * "Avatar top edge aligned with top of 'S' in 'Sam'" ✓
+  * "Verified badge vertically centered against display name text" ✓
+  * "@username starts directly below display name, left-aligned" ✓
+
+- Lint clean. Type-check clean (only pre-existing PostCard forwardRef error).
+
+Stage Summary:
+- Header alignment now matches authentic X.com layout exactly:
+  - 40px avatar top-aligned with display name (parent tweet)
+  - 24px avatar vertically centered against 2-line text block (quoted tweet)
+  - 8px gap between avatar and text (was 10px)
+  - 19px verified badge (was 15px — too small)
+  - 2px gap between display name and verified badge
+  - Display name uses fontWeight 700 (bold)
+  - @username uses regular weight, gray color
+  - Proper text truncation with ellipsis on long names

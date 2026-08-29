@@ -74,7 +74,7 @@ export const PARENT_TOKENS: TweetTokens = {
   spacing: {
     cardPaddingX: 16, // .px-horizontal
     cardPaddingY: 12, // .py-vertical
-    authorGap: 10,
+    authorGap: 8, // X.com uses gap-2 (8px) between avatar and text block
     bodyTopMargin: 10,
     mediaTopMargin: 10,
     quoteTopMargin: 10,
@@ -90,7 +90,7 @@ export const PARENT_TOKENS: TweetTokens = {
   icons: {
     logoSize: 30, // size-[30px] from X.com
     footerIconSize: 22, // X.com: [&>svg]:size-[1.5em] = 1.5 × 15px = 22.5px ≈ 22px
-    verifiedBadgeSize: 15,
+    verifiedBadgeSize: 18.75, // X.com uses 1.25em height (r-1xvli5t) — 1.25 × 15px = 18.75px
   },
 };
 
@@ -140,7 +140,7 @@ export const QUOTED_TOKENS: TweetTokens = {
   icons: {
     logoSize: 0, // no X logo on quoted tweets
     footerIconSize: 0, // no footer icons
-    verifiedBadgeSize: 14, // slightly smaller badge
+    verifiedBadgeSize: 17.5, // 1.25 × 14px = 17.5px (proportional to quoted body size)
   },
 };
 
