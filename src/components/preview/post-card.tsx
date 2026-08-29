@@ -102,14 +102,20 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
       )}
 
       {/* AUTHOR ROW: avatar + (display name top, @username below)
-          Parent: avatar aligned to TOP of text (alignItems: flex-start)
-          Quoted: avatar vertically CENTERED against 2-line text block (alignItems: center)
-          This matches X.com's behavior — parent avatar is tall enough to span
-          both lines, but quoted avatar (24px) is shorter than the 2-line text
-          block (40px), so it must be centered to look aligned. */}
+          Both parent and quoted: avatar VERTICALLY CENTERED against the
+          2-line text block (display name + @username combined).
+
+          This matches X.com's behavior:
+          - The author row container uses `display: flex; align-items: center`
+          - The avatar's vertical center aligns with the text block's vertical center
+          - The avatar is NOT top-aligned with the display name
+
+          Even though the 40px avatar is the same height as the 2-line text block
+          (2 × 20px line-height = 40px), using `align-items: center` ensures
+          consistent centering and matches X.com's authentic layout. */}
       <div style={{
         display: "flex",
-        alignItems: nested ? "center" : "flex-start",
+        alignItems: "center",
         gap: tokens.spacing.authorGap,
         paddingRight: nested ? 0 : tokens.icons.logoSize > 0 ? tokens.icons.logoSize + 8 : 0,
       }}>

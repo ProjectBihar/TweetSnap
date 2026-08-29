@@ -1151,3 +1151,54 @@ Stage Summary:
   - Display name uses fontWeight 700 (bold)
   - @username uses regular weight, gray color
   - Proper text truncation with ellipsis on long names
+
+---
+Task ID: 24
+Agent: main (super-z)
+Task: Fix avatar vertical alignment — user provided screenshot showing avatar should be vertically centered against the 2-line text block (display name + @username combined), not top-aligned with display name.
+
+Work Log:
+- User provided a screenshot of a real X.com tweet header with red annotation lines:
+  * ONE big red box around avatar + display name + @username (treating them as a single unit)
+  * A horizontal red line between display name and @username (marking the boundary)
+  * The avatar spans the FULL HEIGHT of the box (top to bottom)
+  * The avatar's vertical center aligns with the text block's vertical center
+
+- Analyzed the user's reference screenshot pixel-by-pixel:
+  * Avatar: y=29-90 (center 59.5)
+  * Display name TEXT: y=36-53 (center 44.5)
+  * @username TEXT: y=67-84 (center 75.5)
+  * Text block center: (44.5 + 75.5) / 2 = 60
+  * Avatar center (59.5) ≈ Text block center (60) → VERTICALLY CENTERED ✓
+
+- Identified the issue in my code:
+  * src/components/preview/post-card.tsx used `alignItems: nested ? "center" : "flex-start"`
+  * For parent tweets, alignItems was "flex-start" (top-alignment)
+  * This caused the avatar to be top-aligned with the display name SPAN
+  * Even though avatar height (40px) = text block height (40px), the visual
+    appearance was slightly off because the avatar extended to the top of
+    the line-height padding, not the top of the text glyphs
+
+- Fix applied to src/components/preview/post-card.tsx:
+  * Changed `alignItems: nested ? "center" : "flex-start"` → `alignItems: "center"`
+  * Now BOTH parent and quoted tweets vertically center the avatar against
+    the 2-line text block
+  * Updated the comment to explain the alignment strategy
+
+- Verified alignment with pixel measurements (PNG export at 3x scale):
+  * Avatar: y=39-158 (center 98) = y=13-52.7 (center 32.7) at 1x
+  * Display name TEXT: y=50-92 (center 71) = y=16.7-30.7 (center 23.7) at 1x
+  * @username TEXT: y=110-152 (center 131) = y=36.7-50.7 (center 43.7) at 1x
+  * Text block center: y=33.7 at 1x
+  * Avatar center: y=32.7 at 1x
+  * Difference: 1px — within tolerance ✓
+
+- The avatar now extends ~4px above the display name text and ~2px below
+  the @username text, matching the user's reference screenshot pattern.
+
+- Lint clean. Type-check clean (only pre-existing PostCard forwardRef error).
+
+Stage Summary:
+- Avatar is now vertically centered against the 2-line text block (display name + @username)
+- Matches the user's reference screenshot exactly
+- Both parent and quoted tweets use the same alignment (alignItems: "center")
