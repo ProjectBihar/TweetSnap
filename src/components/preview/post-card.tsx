@@ -10,12 +10,12 @@ import { TweetText } from "./tweet-text";
 import { VerifiedBadge, CardLogo } from "./verified-badge";
 import { TwitterIcons } from "./twitter-icons";
 import { getTokens, scaleTokens, CHIRP_FONT_STACK } from "@/config/tweet-tokens";
+import { CARD_WIDTH } from "@/config/ratios";
 
 type CardProps = {
   state: EditorState;
   post?: PostModel | null;
   asExportTarget?: boolean;
-  fillContainer?: boolean;
   depth?: number;
   nested?: boolean;
 };
@@ -47,7 +47,7 @@ function resolveContent(state: EditorState, post: PostModel | null | undefined) 
 }
 
 export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
-  { state, post, asExportTarget = false, fillContainer = false, depth = 0, nested = false },
+  { state, post, asExportTarget = false, depth = 0, nested = false },
   ref
 ) {
   const { appearance, thread } = state;
@@ -65,7 +65,6 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
   return (
     <div
       ref={ref}
-      data-tweetsnap-card
       style={{
         background: nested ? colors.quotedBg : colors.bg,
         color: colors.text,
@@ -74,8 +73,8 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
         paddingRight: tokens.spacing.cardPaddingX,
         paddingTop: tokens.spacing.cardPaddingY,
         paddingBottom: tokens.spacing.cardPaddingY,
-        width: "100%",
-        height: fillContainer && !nested ? "100%" : "auto",
+        width: nested ? "100%" : CARD_WIDTH,
+        height: "auto",
         boxSizing: "border-box",
         display: "flex",
         flexDirection: "column",
@@ -288,9 +287,9 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
 export function ThreadCard({ state, ref }: { state: EditorState; ref?: React.Ref<HTMLDivElement> }) {
   const post = state.post;
   const subPosts = post?.threadPosts ?? [];
-  if (subPosts.length === 0) return <PostCard ref={ref} state={state} asExportTarget fillContainer />;
+  if (subPosts.length === 0) return <PostCard ref={ref} state={state} asExportTarget />;
   return (
-    <div ref={ref} data-tweetsnap-card style={{ display: "flex", flexDirection: "column", gap: 10, width: "100%", height: "100%" }}>
+    <div ref={ref} style={{ display: "flex", flexDirection: "column", gap: 10, width: CARD_WIDTH, height: "auto" }}>
       <PostCard state={state} asExportTarget />
       {subPosts.map((p, i) => <PostCard key={p.id || i} state={state} post={p} />)}
     </div>

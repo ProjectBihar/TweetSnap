@@ -1,7 +1,6 @@
 "use client";
 
 import type { EditorState } from "@/models/editor";
-import { resolveRatio } from "@/config/ratios";
 
 /**
  * MP4 export — client-side only.
@@ -173,12 +172,12 @@ async function encodeFFmpeg(
 
 export async function exportMp4(
   cardEl: HTMLElement,
-  state: EditorState,
+  _state: EditorState,
   onProgress?: Mp4Progress
 ): Promise<{ blob: Blob; mime: string; ext: string }> {
-  const ratio = resolveRatio(state.output.ratio);
-  const width = ratio.width;
-  const height = ratio.height;
+  // Use the canvas wrapper's actual dimensions (may have grown for landscape).
+  const width = cardEl.offsetWidth;
+  const height = cardEl.offsetHeight;
 
   // Phase 1: capture frames with reveal animation.
   const frames: ImageBitmap[] = [];

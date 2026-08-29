@@ -1,7 +1,6 @@
 "use client";
 
 import type { EditorState } from "@/models/editor";
-import { resolveRatio } from "@/config/ratios";
 
 /**
  * PDF export — uses the browser's native print pipeline via window.print().
@@ -18,12 +17,15 @@ import { resolveRatio } from "@/config/ratios";
  * involvement and zero cost.
  */
 
-export async function exportPdf(cardEl: HTMLElement, state: EditorState): Promise<void> {
-  const ratio = resolveRatio(state.output.ratio);
+export async function exportPdf(cardEl: HTMLElement, _state: EditorState): Promise<void> {
   // CSS uses mm — we treat the ratio as pixels-at-96dpi, so convert: 1px = 0.264583mm
   const pxToMm = (px: number) => (px * 25.4) / 96;
-  const wMm = pxToMm(ratio.width);
-  const hMm = pxToMm(ratio.height);
+  // Use the canvas wrapper's actual dimensions (which may have grown for
+  // landscape ratios, or be fixed for portrait ratios).
+  const canvasW = cardEl.offsetWidth;
+  const canvasH = cardEl.offsetHeight;
+  const wMm = pxToMm(canvasW);
+  const hMm = pxToMm(canvasH);
 
   return new Promise<void>((resolve, reject) => {
     try {
@@ -43,8 +45,8 @@ export async function exportPdf(cardEl: HTMLElement, state: EditorState): Promis
             return;
           }
           const cardClone = cardEl.cloneNode(true) as HTMLElement;
-          cardClone.style.width = `${ratio.width}px`;
-          cardClone.style.height = `${ratio.height}px`;
+          cardClone.style.width = `${canvasW}px`;
+          cardClone.style.height = `${canvasH}px`;
           cardClone.style.transform = "none";
           cardClone.style.boxShadow = "none";
           // Preserve the card's borderRadius (don't override to "0").
@@ -70,8 +72,8 @@ export async function exportPdf(cardEl: HTMLElement, state: EditorState): Promis
                     print-color-adjust: exact;
                   }
                   body {
-                    width: ${ratio.width}px;
-                    height: ${ratio.height}px;
+                    width: ${canvasW}px;
+                    height: ${canvasH}px;
                   }
                 </style>
               </head>

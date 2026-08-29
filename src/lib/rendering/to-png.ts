@@ -2,24 +2,37 @@
 
 import { toPng } from "html-to-image";
 import type { EditorState } from "@/models/editor";
-import { resolveRatio } from "@/config/ratios";
 
 export type PngProgress = (ratio: number) => void;
 
+/**
+ * Export the tweet card canvas as a PNG.
+ *
+ * ARCHITECTURE:
+ *   The element with [data-tweetsnap-card] is the CANVAS WRAPPER — it has
+ *   ratio.width × canvasH dimensions and contains the centered card.
+ *   We capture it directly at its natural size (no override needed except
+ *   removing the transform/boxShadow for clean rasterization).
+ *
+ *   - For fixedHeight ratios (portrait 9:16, 1:1, 4:5): canvas height is
+ *     ratio.height. The card inside is already scaled to fit.
+ *   - For non-fixedHeight ratios (landscape Compact, Standard, Wide):
+ *     canvas height = max(ratio.height, cardHeight). The canvas grew to fit.
+ */
 export async function exportPng(
   cardEl: HTMLElement,
-  state: EditorState,
+  _state: EditorState,
   onProgress?: PngProgress
 ): Promise<Blob> {
-  const ratio = resolveRatio(state.output.ratio);
   const dpr = 3;
-  const isPortrait = ["9-16", "1-1", "4-5"].includes(state.output.ratio);
-  const naturalWidth = isPortrait ? ratio.width : 550;
-  const naturalHeight = Math.ceil(cardEl.offsetHeight);
+
+  // The canvas wrapper's actual rendered dimensions (before transform).
+  const canvasW = cardEl.offsetWidth;
+  const canvasH = cardEl.offsetHeight;
 
   const dataUrl = await toPng(cardEl, {
-    width: naturalWidth,
-    height: naturalHeight,
+    width: canvasW,
+    height: canvasH,
     pixelRatio: dpr,
     cacheBust: false,
     backgroundColor: undefined,
@@ -27,10 +40,9 @@ export async function exportPng(
     style: {
       transform: "none",
       transformOrigin: "top left",
-      width: `${naturalWidth}px`,
-      height: `${naturalHeight}px`,
+      width: `${canvasW}px`,
+      height: `${canvasH}px`,
       // Preserve the card's borderRadius (don't override to "0").
-      // The card's borderRadius comes from appearance.curve (user-controlled).
       boxShadow: "none",
     },
     filter: (node) => {

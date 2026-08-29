@@ -33,8 +33,9 @@ function estimateContentHeight(state: EditorState): number {
   const hasMedia = (state.post?.media?.length ?? 0) > 0;
   const hasQuoted = !!state.post?.quotedPost && state.thread.showQuotedPost;
 
-  // Approx chars per line at 1200px width.
-  const availableWidth = 1200 - p * 2;
+  // Approx chars per line at the card's fixed 450px width.
+  const CARD_WIDTH = 450;
+  const availableWidth = CARD_WIDTH - p * 2;
   const charsPerLine = Math.max(20, Math.floor(availableWidth / (ts * 0.55)));
   const lines = Math.max(1, Math.ceil(text.length / charsPerLine));
 
@@ -49,15 +50,9 @@ function estimateContentHeight(state: EditorState): number {
   return h;
 }
 
-function estimateContentWidth(state: EditorState): number {
-  // Cards are 1080-1600px wide in practice; default to 1200 unless we have
-  // very long single-line text or large media.
-  const text = state.content.text || "";
-  const longestLine = text.split("\n").reduce((m, l) => Math.max(m, l.length), 0);
-  const ts = state.appearance.textSize;
-  const p = state.appearance.padding;
-  const estimatedTextWidth = longestLine * ts * 0.55;
-  return Math.max(1080, Math.min(1600, estimatedTextWidth + p * 2 + 80));
+function estimateContentWidth(_state: EditorState): number {
+  // The card is always 450px wide (CARD_WIDTH). Content width = card width.
+  return 450;
 }
 
 export function computeBestFit(

@@ -3,7 +3,7 @@
 import { forwardRef, useEffect, useMemo, useRef, useState, useLayoutEffect } from "react";
 import { Maximize2, Minimize2, ZoomIn, ZoomOut } from "lucide-react";
 import type { EditorState, OutputRatioId } from "@/models/editor";
-import { resolveRatio } from "@/config/ratios";
+import { resolveRatio, CARD_WIDTH } from "@/config/ratios";
 import { THEME_TOKENS } from "@/config/themes";
 import { PostCard, ThreadCard } from "./post-card";
 import { computeBestFit } from "@/lib/rendering/best-fit";
@@ -76,28 +76,41 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
   const ratioId: OutputRatioId = bestFit?.ratioId ?? state.output.ratio;
   const ratio = resolveRatio(ratioId);
 
-  // Portrait ratios enforce a fixed height; landscape lets the card grow.
-  const isPortrait = ["9-16", "1-1", "4-5"].includes(ratioId);
-  const fillContainer = isPortrait;
+  // The card is ALWAYS CARD_WIDTH (450px) wide, auto-height.
+  // The canvas (output image) is ratio.width × ratio.height.
+  // For fixedHeight ratios (portrait): canvas height is fixed; card is
+  //   scaled DOWN if content is taller than the canvas.
+  // For non-fixedHeight ratios (landscape/square): canvas height grows to
+  //   fit the card (max(ratio.height, cardHeight)).
+  const isFixedHeight = ratio.fixedHeight;
 
-  // Fit-to-screen scale: fit both width and height of the card inside the
-  // stage (minus padding for breathing room).
+  // Measure the card's natural height (at 450px width, unscaled).
+  // cardSize.h is measured from the card wrapper via ResizeObserver.
+  const cardNaturalH = cardSize.h || 400;
+
+  // For fixedHeight: if card is taller than the canvas, scale the card down
+  // to fit within the canvas height (preserving aspect ratio).
+  // For non-fixedHeight: the canvas grows — no card scaling needed.
+  const cardScale = isFixedHeight
+    ? Math.min(1, ratio.height / cardNaturalH)
+    : 1;
+
+  // Canvas dimensions:
+  //   width = ratio.width (always — the output image width)
+  //   height = fixedHeight ? ratio.height : max(ratio.height, cardNaturalH)
+  const canvasW = ratio.width;
+  const canvasH = isFixedHeight
+    ? ratio.height
+    : Math.max(ratio.height, cardNaturalH);
+
+  // Fit-to-screen: scale the entire canvas to fit within the stage.
   const stagePadding = 48;
-  const zoomBarHeight = 56; // reserve space for the zoom bar at the bottom
+  const zoomBarHeight = 56;
   const availW = Math.max(stageSize.w - stagePadding * 2, 0);
   const availH = Math.max(stageSize.h - stagePadding * 2 - zoomBarHeight, 0);
-
-  // The card's natural width is always 550px (mobile tweet width on X.com).
-  // The export uses this width × the card's measured height.
-  // For portrait ratios (9:16, 1:1, 4:5), the width is the ratio width instead.
-  const naturalW = isPortrait ? ratio.width : 550;
-  const naturalH = isPortrait ? ratio.height : (cardSize.h || 550);
-
-  // Fit-scale = min of (availW/naturalW, availH/naturalH). Cap at 1.5x to
-  // avoid making small cards absurdly huge.
   const fitScale = Math.min(
-    availW / naturalW,
-    availH / naturalH,
+    availW / canvasW,
+    availH / canvasH,
     1.5
   );
   const finalScale = (fitScale || 0.0001) * userZoom;
@@ -141,28 +154,41 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
         }}
       />
 
-      {/* Card canvas — scaled to fit */}
+      {/* Canvas — ratio.width × canvasH, scaled to fit the stage.
+          The card is centered inside this canvas.
+          data-tweetsnap-card is on this wrapper so the export captures
+          the full canvas (ratio dimensions), not just the inner card. */}
       <div
         ref={cardWrapperRef}
+        data-tweetsnap-card
         style={{
-          width: naturalW,
-          height: isPortrait ? naturalH : "auto",
+          width: canvasW,
+          height: canvasH,
           transform: `scale(${finalScale || 0.0001})`,
           transformOrigin: "center center",
-          // Take the card out of flow so it doesn't push the stage's height
-          // (which would otherwise cause page scroll).
           position: "absolute",
           top: "50%",
           left: "50%",
-          marginLeft: -(naturalW / 2),
-          marginTop: -(naturalH / 2),
+          marginLeft: -(canvasW / 2),
+          marginTop: -(canvasH / 2),
+          background: tokens.cardBg,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          overflow: "hidden",
         }}
       >
-        {showThread ? (
-          <ThreadCard state={state} />
-        ) : (
-          <PostCard state={state} asExportTarget fillContainer={fillContainer} />
-        )}
+        {/* Card — always 450px wide, scaled by cardScale if portrait overflow */}
+        <div style={{
+          transform: `scale(${cardScale})`,
+          transformOrigin: "center center",
+        }}>
+          {showThread ? (
+            <ThreadCard state={state} />
+          ) : (
+            <PostCard state={state} asExportTarget />
+          )}
+        </div>
       </div>
 
       {/* Top-right: dimensions badge + fullscreen */}
@@ -190,7 +216,7 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
             fontWeight: 500,
           }}
         >
-          {ratio.width} × {ratio.height}
+          {canvasW} × {canvasH}
         </div>
         <button
           type="button"
