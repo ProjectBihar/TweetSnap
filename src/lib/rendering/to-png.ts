@@ -29,7 +29,8 @@ export async function exportPng(
       transformOrigin: "top left",
       width: `${naturalWidth}px`,
       height: `${naturalHeight}px`,
-      borderRadius: "0",
+      // Preserve the card's borderRadius (don't override to "0").
+      // The card's borderRadius comes from appearance.curve (user-controlled).
       boxShadow: "none",
     },
     filter: (node) => {

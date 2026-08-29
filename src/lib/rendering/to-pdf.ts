@@ -47,7 +47,8 @@ export async function exportPdf(cardEl: HTMLElement, state: EditorState): Promis
           cardClone.style.height = `${ratio.height}px`;
           cardClone.style.transform = "none";
           cardClone.style.boxShadow = "none";
-          cardClone.style.borderRadius = "0";
+          // Preserve the card's borderRadius (don't override to "0").
+          // The card's borderRadius comes from appearance.curve (user-controlled).
 
           doc.open();
           doc.write(`
