@@ -153,8 +153,8 @@ export default function Home() {
         {/* Left: brand */}
         <div className="flex items-center gap-3 min-w-0">
           <Image
-            src="/twittersnaps-logo.svg"
-            alt="TwitterSnaps"
+            src="/tweetshot-logo.svg"
+            alt="TweetShot"
             width={32}
             height={32}
             className="flex-shrink-0"
@@ -162,15 +162,9 @@ export default function Home() {
           />
           <div className="flex items-center gap-2 min-w-0">
             <h1 className="text-base font-bold tracking-tight text-foreground truncate">
-              TwitterSnaps
+              TweetShot
             </h1>
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-red-600 bg-red-50 border border-red-200 px-1.5 py-0.5 rounded">
-              Beta
-            </span>
           </div>
-          <span className="hidden md:block text-xs text-muted-foreground ml-2 truncate">
-            Screenshot, upgraded.
-          </span>
         </div>
 
         {/* Right: dimensions + format tabs + download */}

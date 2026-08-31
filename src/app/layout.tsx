@@ -9,22 +9,22 @@ const geistSans = Geist({
 });
 
 export const metadata: Metadata = {
-  title: "TwitterSnaps — Screenshot, upgraded.",
+  title: "TweetShot",
   description:
     "Turn any tweet into a polished image in seconds. Paste a tweet URL, edit, export as PNG/PDF/MP4. Zero cost, runs forever.",
-  keywords: ["twittersnaps", "twitter", "x.com", "screenshot", "png", "pdf", "mp4", "export"],
-  authors: [{ name: "TwitterSnaps" }],
+  keywords: ["tweetshot", "tweet", "twitter", "x.com", "screenshot", "png", "pdf", "mp4", "export"],
+  authors: [{ name: "TweetShot" }],
   icons: {
-    icon: "/twittersnaps-logo.svg",
+    icon: "/tweetshot-logo.svg",
   },
   openGraph: {
-    title: "TwitterSnaps",
+    title: "TweetShot",
     description: "Turn any tweet into a polished image in seconds.",
     type: "website",
   },
   twitter: {
     card: "summary_large_image",
-    title: "TwitterSnaps",
+    title: "TweetShot",
     description: "Turn any tweet into a polished image in seconds.",
   },
 };
