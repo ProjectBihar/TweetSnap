@@ -149,7 +149,10 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
 
       {/* Card — IS the canvas. Scaled to fit the stage.
           data-tweetsnap-card is on this element so export captures the card
-          at its natural size (cardWidth × auto/fixed height). */}
+          at its natural size (cardWidth × auto/fixed height).
+          For portrait ratios: the canvas is taller than the card content,
+          so we center the card VERTICALLY inside the canvas (matching the
+          competitor's approach — no scaling up, just centered). */}
       <div
         ref={cardWrapperRef}
         data-tweetsnap-card
@@ -165,13 +168,22 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
           marginTop: -(cardH / 2),
           background: tokens.cardBg,
           overflow: "hidden",
+          // Center the card content inside the canvas.
+          // For landscape (auto height): card fills the canvas — no centering needed.
+          // For portrait (fixed height): card is centered vertically with
+          // empty space above and below (matching competitor's approach).
+          display: "flex",
+          alignItems: isFixedHeight ? "center" : "flex-start",
+          justifyContent: "center",
         }}
       >
-        {/* For portrait overflow: scale the inner content to fit */}
+        {/* Inner wrapper — scales the card down if content overflows the
+            fixed portrait canvas height. For short content, no scaling
+            (card stays at natural size, centered by the flex parent). */}
         <div style={{
           transform: `scale(${cardScale})`,
-          transformOrigin: "top left",
-          width: `${100 / cardScale}%`,
+          transformOrigin: "center center",
+          width: "100%",
         }}>
           {showThread ? (
             <ThreadCard state={state} cardWidth={cardW} />
