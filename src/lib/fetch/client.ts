@@ -69,7 +69,15 @@ function clientCacheSet(url: string, post: PostModel) {
  * CACHING: checks the client-side sessionStorage cache first. If hit, returns
  * immediately (no network round-trip). If miss, hits the server (which has its
  * own cache) and stores the result in the client cache for next time.
+ *
+ * RETRY: if the server returns "sandbox is inactive" (Vercel recycles the
+ * function after slow requests), we retry up to 2 times with 2s backoff.
+ * This handles the case where Vercel's serverless function is briefly
+ * unavailable after a cold-start or resource-limit sandbox.
  */
+const MAX_RETRIES = 2;
+const RETRY_BACKOFF_MS = 2000;
+
 export async function fetchPostFromUrl(url: string): Promise<FetchResult> {
   if (!url) return { ok: false, error: "URL is required", reason: "invalid_url" };
 
@@ -79,31 +87,52 @@ export async function fetchPostFromUrl(url: string): Promise<FetchResult> {
     return { ok: true, post: cached };
   }
 
-  try {
-    const res = await fetch("/api/fetch-post", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url }),
-    });
-    if (!res.ok) {
-      const text = await res.text().catch(() => "");
-      return { ok: false, error: text || `HTTP ${res.status}`, reason: "fetch_failed" };
+  let lastError = "";
+  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    try {
+      const res = await fetch("/api/fetch-post", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url }),
+      });
+
+      // Handle HTTP errors
+      if (!res.ok) {
+        const text = await res.text().catch(() => "");
+        // Detect "sandbox is inactive" (Vercel-specific error)
+        if (text.includes("sandbox is inactive") || text.includes("FUNCTION_INVOCATION_TIMEOUT")) {
+          lastError = "Server is warming up — retrying...";
+          if (attempt < MAX_RETRIES) {
+            console.warn(`[fetch] sandbox inactive, retrying in ${RETRY_BACKOFF_MS}ms (attempt ${attempt + 1}/${MAX_RETRIES})`);
+            await new Promise((r) => setTimeout(r, RETRY_BACKOFF_MS));
+            continue;
+          }
+        }
+        return { ok: false, error: text || `HTTP ${res.status}`, reason: "fetch_failed" };
+      }
+
+      const json = await res.json();
+      if (!json.ok) {
+        return { ok: false, error: json.error || "Unknown error", reason: json.reason || "fetch_failed" };
+      }
+      const post = json.post as PostModel;
+      // Store in client cache for next time
+      clientCacheSet(url, post);
+      return { ok: true, post };
+    } catch (e) {
+      lastError = e instanceof Error ? e.message : "Network error";
+      if (attempt < MAX_RETRIES) {
+        await new Promise((r) => setTimeout(r, RETRY_BACKOFF_MS));
+        continue;
+      }
     }
-    const json = await res.json();
-    if (!json.ok) {
-      return { ok: false, error: json.error || "Unknown error", reason: json.reason || "fetch_failed" };
-    }
-    const post = json.post as PostModel;
-    // Store in client cache for next time
-    clientCacheSet(url, post);
-    return { ok: true, post };
-  } catch (e) {
-    return {
-      ok: false,
-      error: e instanceof Error ? e.message : "Network error",
-      reason: "fetch_failed",
-    };
   }
+
+  return {
+    ok: false,
+    error: lastError || "Network error",
+    reason: "fetch_failed",
+  };
 }
 
 /**

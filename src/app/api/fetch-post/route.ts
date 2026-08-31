@@ -13,11 +13,20 @@ import type { PostModel } from "@/models/post";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+// Vercel maxDuration: 60s on Pro plan, 10s on Hobby (default).
+// Set explicitly to 60 so the function doesn't get sandboxed/killed early
+// on Vercel. Local dev ignores this.
+export const maxDuration = 60;
+
 // ─────────────────────────────────────────────────────────────────────────────
 // PERFORMANCE TUNING
 // ─────────────────────────────────────────────────────────────────────────────
 //
-// SERVERLESS BUDGET: 10s on hobby plans. We target 8s max so we never 504.
+// SERVERLESS BUDGET: Vercel default is 10s (hobby) or 60s (pro).
+// We set maxDuration=60 above so Vercel won't kill us early on pro plans.
+// Our internal budget is 8s to leave headroom for cold-start + serialization
+// under the 10s hobby limit. On pro plans (60s), we still exit at 8s because
+// there's no benefit to making the user wait longer than necessary.
 //
 // TIMEOUTS (per individual fetch):
 //   syndication: 4s   — fast CDN, usually responds in <1s
@@ -31,7 +40,8 @@ const SYNDICATION_TIMEOUT_MS = 4000;
 const SCRAPE_TIMEOUT_MS = 5000;
 const OEMBED_TIMEOUT_MS = 4000;
 const GLOBAL_BUDGET_MS = 8000;
-const GLOBAL_BUDGET_HEADROOM_MS = 1000; // stop adding new fetches when <1s left
+const GLOBAL_BUDGET_HEADROOM_MS = 1500; // stop adding new fetches when <1.5s left
+// (was 1s — bumped to 1.5s to account for Vercel cold-start overhead on hobby)
 
 // ─────────────────────────────────────────────────────────────────────────────
 // CACHING

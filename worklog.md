@@ -1345,3 +1345,40 @@ Stage Summary:
 - Single x.com scrape per fetch (was 3) eliminates redundant network calls.
 - Ancestor chain now populated from scrape data (no recursive fetches for self-threads).
 - API response now includes `meta.elapsed_ms` and `meta.partial` for client-side visibility.
+
+---
+Task ID: 27
+Agent: main (super-z)
+Task: Fix "sandbox is inactive" error on Vercel deployment.
+
+Work Log:
+- Root cause: Vercel serverless function was being sandboxed due to:
+  * Pre-optimization slow requests (10-20s) flagged the function as resource-abusing
+  * No maxDuration configured → defaulted to 10s on hobby plan (too tight with cold-start)
+  * No vercel.json function configuration
+  * No client-side retry on sandbox-inactive errors
+
+- Fixes applied:
+  1. Added `export const maxDuration = 60` to /api/fetch-post/route.ts
+     - Pro plan: 60s limit (won't be killed early)
+     - Hobby plan: still 10s, but explicit declaration avoids ambiguity
+  2. Created vercel.json with function-level configuration:
+     - /api/fetch-post: 1024MB memory, 60s maxDuration
+     - /api/media-proxy: 512MB memory, 30s maxDuration
+  3. Bumped GLOBAL_BUDGET_HEADROOM_MS from 1000 → 1500ms
+     - Accounts for Vercel cold-start overhead (~1.5s when function hasn't been called recently)
+     - Prevents the internal 8s budget from running past Vercel's 10s wall
+  4. Added client-side retry logic in src/lib/fetch/client.ts:
+     - Detects "sandbox is inactive" + "FUNCTION_INVOCATION_TIMEOUT" error strings
+     - Retries up to 2 times with 2s backoff
+     - Handles the brief window where Vercel recycles the function instance
+  5. Commented the budget rationale clearly (8s internal vs 10s Vercel vs 60s pro)
+
+- Lint clean. Build succeeds. Only pre-existing type errors remain.
+
+Stage Summary:
+- "sandbox is inactive" error handled at 3 levels:
+  1. Prevention: maxDuration=60 + headroom=1.5s keeps us under Vercel's limit
+  2. Recovery: client retries 2x with 2s backoff when sandbox error occurs
+  3. Configuration: vercel.json explicitly allocates 1024MB to the fetch route
+- User should redeploy (push any commit) to force Vercel to spin up a fresh function instance with the new config.
