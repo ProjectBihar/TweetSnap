@@ -381,9 +381,18 @@ async function fetchTweetEnriched(
   }
 
   // Thread reconstruction: if the tweet has a self_thread OR conversation_count > 1,
-  // scrape x.com for same-author replies.
+  // try to fetch individual thread tweets via syndication first, then fall back
+  // to scraping x.com.
   if ((raw.self_thread || (raw.conversation_count && raw.conversation_count > 1)) && depth === 0) {
     const authorUsername = post.author.username || username;
+    
+    // Strategy 1: Try to fetch individual thread tweets via syndication API.
+    // The conversation_count tells us how many tweets are in the thread.
+    // We can try fetching the root tweet (self_thread.id_str) and then
+    // following its threadPosts. But since syndication doesn't return
+    // thread IDs directly, we fall back to scraping.
+    
+    // Strategy 2: Scrape x.com for same-author articles in the conversation.
     if (authorUsername) {
       console.log(
         `[fetch] scraping x.com for thread posts (conversation_count=${raw.conversation_count})`
@@ -424,6 +433,21 @@ async function fetchTweetEnriched(
             `[fetch] reconstructed thread with ${threadPosts.length} posts`
           );
         }
+      }
+    }
+
+    // Strategy 3: If scraping didn't find thread posts, but we know this is
+    // a thread (self_thread exists), try fetching the thread root tweet
+    // via syndication to see if it has more context.
+    if (!post.isThread && raw.self_thread?.id_str && raw.self_thread.id_str !== id) {
+      console.log(`[fetch] trying to fetch thread root ${raw.self_thread.id_str}`);
+      const threadRoot = await fetchTweetEnriched(raw.self_thread.id_str, username, depth + 1);
+      if (threadRoot && threadRoot.isThread && threadRoot.threadPosts.length > 0) {
+        post.isThread = true;
+        post.threadPosts = threadRoot.threadPosts;
+        console.log(
+          `[fetch] reconstructed thread from root: ${post.threadPosts.length} posts`
+        );
       }
     }
   }

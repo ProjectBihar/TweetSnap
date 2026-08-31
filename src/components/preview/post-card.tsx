@@ -39,6 +39,7 @@ function resolveContent(state: EditorState, post: PostModel | null | undefined) 
       verifiedVariant: post.author.verifiedVariant, metrics: post.metrics,
       createdAt: post.createdAt, media: post.media || [], quotedPost: post.quotedPost,
       inReplyToUsername: post.inReplyToUsername, lang: post.lang, source: post.source, card: post.card,
+      parentPost: post.parentPost,
     };
   }
   const c = state.content;
@@ -48,6 +49,7 @@ function resolveContent(state: EditorState, post: PostModel | null | undefined) 
     metrics: { replies: c.replies, reposts: c.reposts, likes: c.likes, views: c.views },
     createdAt: "", media: state.post?.media || [], quotedPost: state.post?.quotedPost,
     inReplyToUsername: undefined, lang: undefined, source: undefined, card: state.post?.card,
+    parentPost: state.post?.parentPost,
   };
 }
 
@@ -111,6 +113,15 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
             color={appearance.theme === "dark" ? colors.textMuted : "rgb(29, 29, 31)"}
             birdColor={colors.birdBlue}
           />
+        </div>
+      )}
+
+      {/* PARENT POST — when showParentPost is enabled and a parentPost exists.
+          Renders the parent tweet ABOVE the current tweet as a separate block
+          (matching X.com's reply thread display). */}
+      {!nested && thread.showParentPost && c.parentPost && (
+        <div style={{ marginBottom: 16, paddingBottom: 16, borderBottom: `1px solid ${colors.border}` }}>
+          <PostCard state={state} post={c.parentPost} nested depth={depth + 1} cardWidth={cardWidth} />
         </div>
       )}
 

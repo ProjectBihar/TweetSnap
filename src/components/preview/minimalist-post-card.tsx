@@ -8,6 +8,7 @@ import { Avatar } from "./author-row";
 import { MediaBlock } from "./media-block";
 import { TweetText } from "./tweet-text";
 import { VerifiedBadge, CardLogo } from "./verified-badge";
+import { PostCard } from "./post-card";
 import { getTokens, scaleTokens, CHIRP_FONT_STACK } from "@/config/tweet-tokens";
 
 type MinimalistProps = {
@@ -57,10 +58,13 @@ export const MinimalistPostCard = forwardRef<HTMLDivElement, MinimalistProps>(
           displayName: sourcePost.author.name,
           username: sourcePost.author.username,
           avatarUrl: sourcePost.author.avatarUrl,
-          verified: sourcePost.verified ?? false,
+          verified: sourcePost.author.verified ?? false,
           verifiedVariant: sourcePost.author.verifiedVariant,
           createdAt: sourcePost.createdAt,
           media: sourcePost.media || [],
+          quotedPost: sourcePost.quotedPost,
+          inReplyToUsername: sourcePost.inReplyToUsername,
+          parentPost: sourcePost.parentPost,
         }
       : {
           text: state.content.text,
@@ -71,6 +75,9 @@ export const MinimalistPostCard = forwardRef<HTMLDivElement, MinimalistProps>(
           verifiedVariant: undefined as any,
           createdAt: "",
           media: state.post?.media || [],
+          quotedPost: state.post?.quotedPost,
+          inReplyToUsername: state.post?.inReplyToUsername,
+          parentPost: state.post?.parentPost,
         };
 
     // Relative timestamp (e.g., "4w", "2d", "3h")
@@ -110,6 +117,15 @@ export const MinimalistPostCard = forwardRef<HTMLDivElement, MinimalistProps>(
           gap: tokens.spacing.bodyTopMargin,
         }}
       >
+        {/* PARENT POST — when showParentPost is enabled and a parentPost exists.
+            Renders the parent tweet above the current tweet using Standard PostCard
+            (parent posts always show in standard format, even in Minimalist mode). */}
+        {state.thread.showParentPost && c.parentPost && (
+          <div style={{ marginBottom: 16, paddingBottom: 16, borderBottom: `1px solid ${colors.border}` }}>
+            <PostCard state={state} post={c.parentPost} nested cardWidth={cardWidth - 40} />
+          </div>
+        )}
+
         {/* SINGLE-LINE HEADER:
             [avatar] [name] [verified] [@username] [relative time] [logo]
             All on one line, horizontally aligned. */}
@@ -220,6 +236,25 @@ export const MinimalistPostCard = forwardRef<HTMLDivElement, MinimalistProps>(
         {c.media.length > 0 && (
           <div style={{ marginTop: tokens.spacing.mediaTopMargin }}>
             <MediaBlock media={c.media} theme={appearance.theme} borderRadius={tokens.card.mediaBorderRadius} />
+          </div>
+        )}
+
+        {/* "Replying to" indicator — same as Standard */}
+        {c.inReplyToUsername && (
+          <div style={{
+            marginTop: 4, color: colors.textMuted,
+            fontSize: tokens.typography.metadataSize,
+          }}>
+            Replying to <span style={{ color: colors.birdBlue }}>@{c.inReplyToUsername}</span>
+          </div>
+        )}
+
+        {/* QUOTED POST — render as a nested Standard PostCard.
+            Minimalist style only affects the MAIN tweet; quoted tweets
+            keep their standard appearance (like the competitor does). */}
+        {state.thread.showQuotedPost && c.quotedPost && (
+          <div style={{ marginTop: tokens.spacing.quoteTopMargin }}>
+            <PostCard state={state} post={c.quotedPost} nested cardWidth={cardWidth - 40} />
           </div>
         )}
 
