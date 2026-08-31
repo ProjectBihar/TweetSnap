@@ -27,13 +27,10 @@ export function AnimatedDotGrid({ color = "#C4BCB0" }: { color?: string }) {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    // Pattern configuration
-    const BASE_SPACING = 12; // px — denser grid (was 24)
-    const JITTER = 5; // px — random position offset per dot
-    const MIN_RADIUS = 0.5; // px — smallest dot
-    const MAX_RADIUS = 1.1; // px — largest dot
-    const MIN_OPACITY = 0.3;
-    const MAX_OPACITY = 0.8;
+    // Pattern configuration — organized uniform grid, small dense dots
+    const BASE_SPACING = 12; // px — dense grid (was 24)
+    const DOT_RADIUS = 0.8; // px — small uniform dots
+    const DOT_OPACITY = 0.5; // uniform opacity
     const DRIFT_SPEED = 0.12; // px per frame — very slow
     const DRIFT_ANGLE = Math.PI / 7; // ~26° — subtle diagonal drift
 
@@ -41,44 +38,6 @@ export function AnimatedDotGrid({ color = "#C4BCB0" }: { color?: string }) {
     let driftY = 0;
 
     const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    // Pre-generate dot positions (seeded pseudo-random so they don't reshuffle on resize)
-    // Uses a simple hash-based PRNG for determinism.
-    function seededRandom(seed: number): number {
-      const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
-      return x - Math.floor(x);
-    }
-
-    type Dot = {
-      bx: number; // base x (grid position before jitter)
-      by: number; // base y
-      jx: number; // jitter x
-      jy: number; // jitter y
-      r: number; // radius
-      o: number; // opacity
-    };
-
-    let dots: Dot[] = [];
-    let cols = 0;
-    let rows = 0;
-
-    function generateDots(w: number, h: number) {
-      cols = Math.ceil(w / BASE_SPACING) + 4;
-      rows = Math.ceil(h / BASE_SPACING) + 4;
-      dots = [];
-      let seed = 0;
-      for (let row = -2; row < rows; row++) {
-        for (let col = -2; col < cols; col++) {
-          const bx = col * BASE_SPACING;
-          const by = row * BASE_SPACING;
-          const jx = (seededRandom(seed++) - 0.5) * 2 * JITTER;
-          const jy = (seededRandom(seed++) - 0.5) * 2 * JITTER;
-          const r = MIN_RADIUS + seededRandom(seed++) * (MAX_RADIUS - MIN_RADIUS);
-          const o = MIN_OPACITY + seededRandom(seed++) * (MAX_OPACITY - MIN_OPACITY);
-          dots.push({ bx, by, jx, jy, r, o });
-        }
-      }
-    }
 
     function resize() {
       if (!canvas || !ctx) return;
@@ -93,7 +52,6 @@ export function AnimatedDotGrid({ color = "#C4BCB0" }: { color?: string }) {
       canvas.style.height = `${h}px`;
       ctx.setTransform(1, 0, 0, 1, 0, 0); // reset before re-scaling
       ctx.scale(dpr, dpr);
-      generateDots(w, h);
     }
 
     function draw() {
@@ -108,18 +66,15 @@ export function AnimatedDotGrid({ color = "#C4BCB0" }: { color?: string }) {
       const offsetY = ((driftY % BASE_SPACING) + BASE_SPACING) % BASE_SPACING;
 
       ctx.fillStyle = color;
+      ctx.globalAlpha = DOT_OPACITY;
 
-      for (const dot of dots) {
-        const x = dot.bx + dot.jx + offsetX;
-        const y = dot.by + dot.jy + offsetY;
-
-        // Skip dots that are off-screen
-        if (x < -2 || x > w + 2 || y < -2 || y > h + 2) continue;
-
-        ctx.globalAlpha = dot.o;
-        ctx.beginPath();
-        ctx.arc(x, y, dot.r, 0, Math.PI * 2);
-        ctx.fill();
+      // Draw organized uniform dot grid
+      for (let x = -BASE_SPACING + offsetX; x < w + BASE_SPACING; x += BASE_SPACING) {
+        for (let y = -BASE_SPACING + offsetY; y < h + BASE_SPACING; y += BASE_SPACING) {
+          ctx.beginPath();
+          ctx.arc(x, y, DOT_RADIUS, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
 
       ctx.globalAlpha = 1;
