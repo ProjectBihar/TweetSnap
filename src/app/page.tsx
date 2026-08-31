@@ -177,7 +177,7 @@ export default function Home() {
         {/* Right: dimensions + format tabs + download */}
         <div className="flex items-center gap-3">
           <span className="hidden lg:inline text-xs font-mono text-muted-foreground tabular-nums">
-            {ratio.width} × {ratio.height}
+            {ratio.cardWidth} × {ratio.cardHeight ?? "auto"}
           </span>
           <FormatTabs compact />
           <Button

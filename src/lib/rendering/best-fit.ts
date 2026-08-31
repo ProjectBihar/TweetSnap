@@ -33,7 +33,8 @@ function estimateContentHeight(state: EditorState): number {
   const hasMedia = (state.post?.media?.length ?? 0) > 0;
   const hasQuoted = !!state.post?.quotedPost && state.thread.showQuotedPost;
 
-  // Approx chars per line at the card's fixed 550px width.
+  // Approx chars per line at the Standard ratio's card width (550px).
+  // Best-fit runs before a ratio is selected, so we use the default (Standard).
   const CARD_WIDTH = 550;
   const availableWidth = CARD_WIDTH - p * 2;
   const charsPerLine = Math.max(20, Math.floor(availableWidth / (ts * 0.55)));
@@ -67,7 +68,10 @@ export function computeBestFit(
   let best: BestFitResult | null = null;
   for (const id of Object.keys(RATIOS) as (keyof typeof RATIOS)[]) {
     const r = RATIOS[id];
-    const ratio = r.width / r.height;
+    // For landscape ratios: aspect = cardWidth / contentHeight (auto height)
+    // For portrait ratios: aspect = cardWidth / cardHeight (fixed)
+    const ratioH = r.fixedHeight ? (r.cardHeight || 1) : contentH;
+    const ratio = r.cardWidth / ratioH;
     // Score: lower = better. We measure deviation on a log scale so 1:1 vs 4:5
     // isn't dominated by absolute differences.
     const score = Math.abs(Math.log(ratio / naturalAspect));
@@ -94,7 +98,7 @@ export function shrinkToFit(
   ratioId: Exclude<OutputRatioId, "best-fit">
 ): { textSize: number; padding: number } {
   const r = RATIOS[ratioId];
-  const targetH = r.height;
+  const targetH = r.cardHeight || 1200;
   const ts = state.appearance.textSize;
   const p = state.appearance.padding;
 

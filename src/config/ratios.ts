@@ -5,64 +5,61 @@ export type RatioType = "landscape" | "portrait" | "square";
 export type RatioConfig = {
   id: OutputRatioId;
   name: string;
-  width: number;
-  height: number;
+  /** Card width in px. The card ALWAYS renders at this width.
+   *  Landscape ratios: height auto-grows with content.
+   *  Portrait ratios: height is fixed (fixedHeight = true). */
+  cardWidth: number;
+  /** Card height in px. Only used for portrait ratios (fixedHeight = true).
+   *  For landscape ratios, height is auto. */
+  cardHeight?: number;
   hint: string;
   type: RatioType;
   /**
-   * If true, the canvas height is FIXED at `height` and the card is scaled
-   * DOWN to fit if content overflows (portrait ratios: 9:16, 1:1, 4:5).
-   * If false, the canvas GROWS taller to fit the card content (landscape
-   * ratios: Compact, Standard, Wide).
+   * If true, the card height is FIXED at `cardHeight` and the card content
+   * is scaled DOWN to fit if it overflows (portrait ratios: 9:16, 1:1, 4:5).
+   * If false, the card height auto-grows with content (landscape ratios).
    */
   fixedHeight: boolean;
 };
 
 /**
- * The fixed design width at which the tweet card always renders.
- * 550px = standard X.com mobile tweet width. The card never changes width —
- * only the output canvas changes. The card is centered inside the canvas.
- */
-export const CARD_WIDTH = 550;
-
-/**
- * Output ratio presets. Source of truth for the ratio selector, best-fit math,
- * and print stylesheet @page sizing.
+ * Output ratio presets.
  *
- * ARCHITECTURE:
- *   - The card is ALWAYS 450px wide (CARD_WIDTH), auto-height.
- *   - The canvas (output image) is ratio.width × ratio.height.
- *   - For landscape ratios (fixedHeight=false): canvas height = max(ratio.height, cardHeight + padding).
- *   - For portrait ratios (fixedHeight=true): canvas height = ratio.height (fixed); card is
- *     scaled down to fit if content is taller than the canvas.
- *   - The card is always centered (horizontally + vertically) inside the canvas.
+ * ARCHITECTURE (matching competitor's approach):
+ *   - Each ratio defines its OWN card width (cardWidth).
+ *   - The card ALWAYS fills the canvas — no centering, no empty space.
+ *   - Landscape ratios (Compact, Standard, Wide): card height auto-grows
+ *     with content. No fixed height.
+ *   - Portrait ratios (9:16, 1:1, 4:5): card height is fixed at cardHeight.
+ *     If content overflows, the card is scaled down to fit.
+ *   - Export = card natural dimensions × DPR (high-res).
  *
- * "best-fit" is a sentinel — it resolves to whichever concrete ratio fits the
- * current card best (computed at render time by best-fit.ts).
+ * "best-fit" is a sentinel — it resolves to whichever concrete ratio fits
+ * the current card best (computed at render time by best-fit.ts).
  */
 export const RATIOS: Record<Exclude<OutputRatioId, "best-fit">, RatioConfig> = {
   compact: {
-    id: "compact", name: "Compact", width: 1200, height: 900, hint: "Short cards",
+    id: "compact", name: "Compact", cardWidth: 450, hint: "Short cards",
     type: "landscape", fixedHeight: false,
   },
   standard: {
-    id: "standard", name: "Standard", width: 1200, height: 1200, hint: "General use",
-    type: "square", fixedHeight: false,
+    id: "standard", name: "Standard", cardWidth: 550, hint: "General use",
+    type: "landscape", fixedHeight: false,
   },
   wide: {
-    id: "wide", name: "Wide", width: 1600, height: 900, hint: "Landscape",
+    id: "wide", name: "Wide", cardWidth: 720, hint: "Landscape",
     type: "landscape", fixedHeight: false,
   },
   "9-16": {
-    id: "9-16", name: "9:16", width: 1080, height: 1920, hint: "Stories / Reels",
+    id: "9-16", name: "9:16", cardWidth: 720, cardHeight: 1280, hint: "Stories / Reels",
     type: "portrait", fixedHeight: true,
   },
   "1-1": {
-    id: "1-1", name: "1:1", width: 1080, height: 1080, hint: "Social posts",
+    id: "1-1", name: "1:1", cardWidth: 720, cardHeight: 720, hint: "Social posts",
     type: "square", fixedHeight: true,
   },
   "4-5": {
-    id: "4-5", name: "4:5", width: 1080, height: 1350, hint: "Portrait posts",
+    id: "4-5", name: "4:5", cardWidth: 720, cardHeight: 900, hint: "Portrait posts",
     type: "portrait", fixedHeight: true,
   },
 };

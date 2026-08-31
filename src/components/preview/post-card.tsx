@@ -10,7 +10,6 @@ import { TweetText } from "./tweet-text";
 import { VerifiedBadge, CardLogo } from "./verified-badge";
 import { TwitterIcons } from "./twitter-icons";
 import { getTokens, scaleTokens, CHIRP_FONT_STACK } from "@/config/tweet-tokens";
-import { CARD_WIDTH } from "@/config/ratios";
 
 type CardProps = {
   state: EditorState;
@@ -18,6 +17,9 @@ type CardProps = {
   asExportTarget?: boolean;
   depth?: number;
   nested?: boolean;
+  /** Card width in px. Comes from the selected ratio's cardWidth.
+   *  Defaults to 550 (Standard). Ignored for nested (quoted) tweets. */
+  cardWidth?: number;
 };
 
 function getColors(theme: "light" | "dark") {
@@ -47,7 +49,7 @@ function resolveContent(state: EditorState, post: PostModel | null | undefined) 
 }
 
 export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
-  { state, post, asExportTarget = false, depth = 0, nested = false },
+  { state, post, asExportTarget = false, depth = 0, nested = false, cardWidth = 550 },
   ref
 ) {
   const { appearance, thread } = state;
@@ -73,7 +75,7 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
         paddingRight: tokens.spacing.cardPaddingX,
         paddingTop: tokens.spacing.cardPaddingY,
         paddingBottom: tokens.spacing.cardPaddingY,
-        width: nested ? "100%" : CARD_WIDTH,
+        width: nested ? "100%" : cardWidth,
         height: "auto",
         boxSizing: "border-box",
         display: "flex",
@@ -284,13 +286,13 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
   );
 });
 
-export function ThreadCard({ state, ref }: { state: EditorState; ref?: React.Ref<HTMLDivElement> }) {
+export function ThreadCard({ state, ref, cardWidth = 550 }: { state: EditorState; ref?: React.Ref<HTMLDivElement>; cardWidth?: number }) {
   const post = state.post;
   const subPosts = post?.threadPosts ?? [];
-  if (subPosts.length === 0) return <PostCard ref={ref} state={state} asExportTarget />;
+  if (subPosts.length === 0) return <PostCard ref={ref} state={state} asExportTarget cardWidth={cardWidth} />;
   return (
-    <div ref={ref} style={{ display: "flex", flexDirection: "column", gap: 10, width: CARD_WIDTH, height: "auto" }}>
-      <PostCard state={state} asExportTarget />
+    <div ref={ref} style={{ display: "flex", flexDirection: "column", gap: 10, width: cardWidth, height: "auto" }}>
+      <PostCard state={state} asExportTarget cardWidth={cardWidth} />
       {subPosts.map((p, i) => <PostCard key={p.id || i} state={state} post={p} />)}
     </div>
   );
