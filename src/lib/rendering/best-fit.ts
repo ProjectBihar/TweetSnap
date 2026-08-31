@@ -33,8 +33,8 @@ function estimateContentHeight(state: EditorState): number {
   const hasMedia = (state.post?.media?.length ?? 0) > 0;
   const hasQuoted = !!state.post?.quotedPost && state.thread.showQuotedPost;
 
-  // Approx chars per line at the card's fixed 450px width.
-  const CARD_WIDTH = 450;
+  // Approx chars per line at the card's fixed 550px width.
+  const CARD_WIDTH = 550;
   const availableWidth = CARD_WIDTH - p * 2;
   const charsPerLine = Math.max(20, Math.floor(availableWidth / (ts * 0.55)));
   const lines = Math.max(1, Math.ceil(text.length / charsPerLine));
@@ -51,8 +51,8 @@ function estimateContentHeight(state: EditorState): number {
 }
 
 function estimateContentWidth(_state: EditorState): number {
-  // The card is always 450px wide (CARD_WIDTH). Content width = card width.
-  return 450;
+  // The card is always 550px wide (CARD_WIDTH). Content width = card width.
+  return 550;
 }
 
 export function computeBestFit(

@@ -20,11 +20,10 @@ export type RatioConfig = {
 
 /**
  * The fixed design width at which the tweet card always renders.
- * The card never changes width — only the output canvas changes.
- * Portrait ratios center the 450px card inside a wider canvas.
- * Landscape ratios center the 450px card inside an even wider canvas.
+ * 550px = standard X.com mobile tweet width. The card never changes width —
+ * only the output canvas changes. The card is centered inside the canvas.
  */
-export const CARD_WIDTH = 450;
+export const CARD_WIDTH = 550;
 
 /**
  * Output ratio presets. Source of truth for the ratio selector, best-fit math,
