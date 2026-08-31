@@ -59,8 +59,15 @@ async function preloadVideos(
   const results: VideoInfo[] = [];
 
   for (const videoEl of videoEls) {
-    const src = videoEl.src || videoEl.querySelector("source")?.src;
+    // Get the original src — for proxied videos, extract the real URL
+    let src = videoEl.src || videoEl.querySelector("source")?.src;
     if (!src) continue;
+
+    // If the src is a proxy URL, use it as-is (our proxy handles CORS)
+    // If it's a direct video.twimg.com URL, route through proxy
+    if (src.startsWith("http") && src.includes("video.twimg.com")) {
+      src = `/api/media-proxy?url=${encodeURIComponent(src)}`;
+    }
 
     // Load a CORS-enabled copy of the video for canvas drawing
     const testVideo = document.createElement("video");

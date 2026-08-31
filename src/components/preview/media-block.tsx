@@ -91,10 +91,17 @@ function VideoMedia({
     return null;
   }
 
+  // Route video through our proxy to bypass Twitter CDN's Referer restriction.
+  // video.twimg.com returns 403 when Referer is from non-Twitter domains.
+  // Images from pbs.twimg.com work fine without proxy.
+  const proxiedSrc = src.startsWith("http")
+    ? `/api/media-proxy?url=${encodeURIComponent(src)}`
+    : src;
+
   return (
     <video
       ref={videoRef}
-      src={src}
+      src={proxiedSrc}
       poster={poster}
       controls={type === "video"}
       autoPlay={type === "gif"}
