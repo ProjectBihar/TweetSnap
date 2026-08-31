@@ -20,6 +20,9 @@ type CardProps = {
   /** Card width in px. Comes from the selected ratio's cardWidth.
    *  Defaults to 550 (Standard). Ignored for nested (quoted) tweets. */
   cardWidth?: number;
+  /** When true, the card fills the full canvas height (portrait mode).
+   *  Removes border/shadow (card = canvas) and centers content vertically. */
+  fillHeight?: boolean;
 };
 
 function getColors(theme: "light" | "dark") {
@@ -49,7 +52,7 @@ function resolveContent(state: EditorState, post: PostModel | null | undefined) 
 }
 
 export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
-  { state, post, asExportTarget = false, depth = 0, nested = false, cardWidth = 550 },
+  { state, post, asExportTarget = false, depth = 0, nested = false, cardWidth = 550, fillHeight = false },
   ref
 ) {
   const { appearance, thread } = state;
@@ -76,13 +79,21 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
         paddingTop: tokens.spacing.cardPaddingY,
         paddingBottom: tokens.spacing.cardPaddingY,
         width: nested ? "100%" : cardWidth,
-        height: "auto",
+        // Portrait mode: card fills the canvas height, content centered.
+        // Landscape mode: auto height (grows with content).
+        height: fillHeight && !nested ? "100%" : "auto",
         boxSizing: "border-box",
         display: "flex",
         flexDirection: "column",
+        // Portrait mode: center content vertically inside the full-height card.
+        justifyContent: fillHeight && !nested ? "center" : "flex-start",
         fontFamily: CHIRP_FONT_STACK,
-        boxShadow: nested ? "none" : asExportTarget ? "0 4px 24px rgba(0,0,0,0.12)" : "0 1px 3px rgba(0,0,0,0.06), 0 1px 2px rgba(0,0,0,0.04)",
-        border: `1px solid ${nested ? colors.nestedBorder : colors.border}`,
+        // Portrait mode: card IS the canvas — no border, no shadow.
+        // Landscape mode: card has subtle border + shadow.
+        boxShadow: fillHeight && !nested
+          ? "none"
+          : nested ? "none" : asExportTarget ? "0 4px 24px rgba(0,0,0,0.12)" : "0 1px 3px rgba(0,0,0,0.06), 0 1px 2px rgba(0,0,0,0.04)",
+        border: fillHeight && !nested ? "none" : `1px solid ${nested ? colors.nestedBorder : colors.border}`,
         position: "relative",
       }}
     >
