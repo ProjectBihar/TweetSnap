@@ -215,7 +215,7 @@ async function fetchTweetEnriched(
     post.metrics.replies === undefined ||
     post.metrics.reposts === undefined;
 
-  if ((needsTextScrape || needsMetricsScrape) && depth === 0) {
+  if ((needsTextScrape || needsMetricsScrape) && depth < 2) {
     const authorUsername = post.author.username || username;
     if (authorUsername) {
       if (needsTextScrape) {
@@ -266,6 +266,21 @@ async function fetchTweetEnriched(
             JSON.stringify(post.metrics)
           );
         }
+
+        // Merge scraped media — if syndication didn't return media but the
+        // scraper found image URLs on x.com, use them.
+        if (scrapeResult.articles.length > 0) {
+          const mainArticle = scrapeResult.articles.find((a) => a.isMain) || scrapeResult.articles[0];
+          if (mainArticle.mediaUrls && mainArticle.mediaUrls.length > 0 && post.media.length === 0) {
+            post.media = mainArticle.mediaUrls.map((url) => ({
+              url,
+              type: "image" as const,
+            }));
+            console.log(
+              `[fetch] merged scraped media: ${post.media.length} images`
+            );
+          }
+        }
       } else {
         // Fallback: try just the text scrape (older code path)
         // CRITICAL: Only overwrite text if needsTextScrape was true.
@@ -290,9 +305,10 @@ async function fetchTweetEnriched(
   //   - The `note_tweet` field is NOT included in the embedded `quoted_tweet`
   //     object — so we can't detect truncation via `note_tweet`.
   //
-  // Heuristic: if the quoted tweet's text is >= 270 chars, it MIGHT be truncated
-  // (the truncation limit is ~280 chars). In that case, scrape to get the full text.
-  // If the text is < 270 chars, it's definitely complete — skip scraping.
+  // Truncation detection heuristic:
+  //   1. Text ends with "…" (ellipsis) → definitely truncated
+  //   2. Text is >= 180 chars → MIGHT be truncated (truncation kicks in at ~280)
+  //   3. Text is < 180 chars → definitely complete
   //
   // CRITICAL: Only overwrite if the scraped text is LONGER than what we already
   // have. Never overwrite with shorter text (the scraper might pick up the wrong
@@ -301,11 +317,15 @@ async function fetchTweetEnriched(
     const quotedUsername = post.quotedPost.author.username;
     const quotedId = post.quotedPost.id;
     const quotedTextLen = post.quotedPost.text.length;
+    const quotedText = post.quotedPost.text;
 
-    // Only scrape if the text might be truncated (>= 270 chars).
-    if (quotedTextLen >= 270) {
+    // Scrape if text might be truncated: ends with ellipsis OR is >= 180 chars.
+    const endsWithEllipsis = quotedText.trimEnd().endsWith("…") || quotedText.trimEnd().endsWith("...");
+    const mightBeTruncated = endsWithEllipsis || quotedTextLen >= 180;
+
+    if (mightBeTruncated) {
       console.log(
-        `[fetch] quoted tweet text might be truncated (${quotedTextLen} chars) — scraping x.com/@${quotedUsername}`
+        `[fetch] quoted tweet text might be truncated (${quotedTextLen} chars${endsWithEllipsis ? ", ends with …" : ""}) — scraping x.com/@${quotedUsername}`
       );
       const scrapedQuotedText = await scrapeFullTweetText(quotedUsername, quotedId);
       if (scrapedQuotedText && scrapedQuotedText.length > quotedTextLen) {
@@ -408,23 +428,39 @@ async function fetchTweetEnriched(
             return ta - tb;
           })
           .slice(0, 25)
-          .map((a) => ({
-            id: "",
-            text: a.text,
-            author: {
+          .map((a) => {
+            // Truncation detection: if the scraped text ends with ellipsis
+            // or is exactly ~280 chars, it might be truncated. We can't
+            // fetch the full text for each thread post individually (rate
+            // limits), so we just flag it in the console.
+            const trimmedText = a.text.trimEnd();
+            const endsWithEllipsis = trimmedText.endsWith("…") || trimmedText.endsWith("...");
+            if (endsWithEllipsis) {
+              console.log(
+                `[fetch] thread post text might be truncated (${a.text.length} chars, ends with …)`
+              );
+            }
+
+            return {
               id: "",
-              name: a.authorName || post.author.name,
-              username: a.authorUsername,
-              avatarUrl: a.authorAvatarUrl || post.author.avatarUrl,
-              verified: post.author.verified,
-              verifiedVariant: post.author.verifiedVariant,
-            },
-            metrics: {},
-            createdAt: a.createdAt!,
-            media: [],
-            isThread: true,
-            threadPosts: [],
-          }));
+              text: a.text,
+              author: {
+                id: "",
+                name: a.authorName || post.author.name,
+                username: a.authorUsername,
+                avatarUrl: a.authorAvatarUrl || post.author.avatarUrl,
+                verified: post.author.verified,
+                verifiedVariant: post.author.verifiedVariant,
+              },
+              metrics: a.metrics || {},
+              createdAt: a.createdAt!,
+              media: a.mediaUrls
+                ? a.mediaUrls.map((url) => ({ url, type: "image" as const }))
+                : [],
+              isThread: true,
+              threadPosts: [],
+            };
+          });
 
         if (threadPosts.length > 0) {
           post.isThread = true;

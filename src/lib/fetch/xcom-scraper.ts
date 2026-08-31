@@ -20,16 +20,25 @@
  */
 
 const SCRAPE_RATE_LIMIT_WINDOW_MS = 60_000;
-const SCRAPE_RATE_LIMIT_MAX = 10;
-const scrapeLog: { at: number }[] = [];
+const SCRAPE_RATE_LIMIT_MAX_PER_USER = 10;
+// Per-username rate limit: { username: { timestamps: number[] } }
+const scrapeLogByUsername = new Map<string, { timestamps: number[] }>();
 
-function scrapeRateLimitOk(): boolean {
+function scrapeRateLimitOk(username?: string): boolean {
   const now = Date.now();
-  while (scrapeLog.length > 0 && now - scrapeLog[0].at > SCRAPE_RATE_LIMIT_WINDOW_MS) {
-    scrapeLog.shift();
+  const key = username || "_global";
+
+  let entry = scrapeLogByUsername.get(key);
+  if (!entry) {
+    entry = { timestamps: [] };
+    scrapeLogByUsername.set(key, entry);
   }
-  if (scrapeLog.length >= SCRAPE_RATE_LIMIT_MAX) return false;
-  scrapeLog.push({ at: now });
+
+  // Prune old timestamps
+  entry.timestamps = entry.timestamps.filter((t) => now - t < SCRAPE_RATE_LIMIT_WINDOW_MS);
+
+  if (entry.timestamps.length >= SCRAPE_RATE_LIMIT_MAX_PER_USER) return false;
+  entry.timestamps.push(now);
   return true;
 }
 
@@ -50,6 +59,8 @@ export type ScrapedArticle = {
   createdAt?: string; // ISO 8601
   isMain: boolean;
   metrics?: ScrapedMetrics;
+  /** Media URLs extracted from the article's HTML (pbs.twimg.com images). */
+  mediaUrls?: string[];
 };
 
 export type ScrapeResult = {
@@ -145,9 +156,40 @@ function extractMetricsFromHtml(html: string): ScrapedMetrics | undefined {
   return Object.keys(metrics).length > 0 ? metrics : undefined;
 }
 
+/**
+ * Extract media URLs from an article's HTML.
+ *
+ * x.com embeds media as <img> tags with src="https://pbs.twimg.com/media/..."
+ * We extract these URLs and return them as a list. We filter out avatar
+ * images (which come from pbs.twimg.com/profile_images/) and only keep
+ * tweet media images (pbs.twimg.com/media/).
+ *
+ * We also convert the URL to use ?format=jpg&name=orig for the highest
+ * quality version.
+ */
+function extractMediaFromHtml(articleHtml: string): string[] {
+  const urls: string[] = [];
+
+  // Match all <img> tags with pbs.twimg.com/media/ URLs
+  const imgRe = /<img[^>]+src="(https?:\/\/pbs\.twimg\.com\/media\/[^"]+)"/gi;
+  let match;
+  while ((match = imgRe.exec(articleHtml)) !== null) {
+    let url = match[1];
+    // Strip any existing query params and add ?format=jpg&name=orig
+    url = url.split("?")[0];
+    url = `${url}?format=jpg&name=orig`;
+    // Deduplicate
+    if (!urls.includes(url)) {
+      urls.push(url);
+    }
+  }
+
+  return urls;
+}
+
 async function fetchXComHtml(username: string, id: string): Promise<string | null> {
-  if (!scrapeRateLimitOk()) {
-    console.warn("[x.com scraper] rate limited — skipping");
+  if (!scrapeRateLimitOk(username)) {
+    console.warn(`[x.com scraper] rate limited for @${username} — skipping`);
     return null;
   }
   const url = `https://x.com/${username}/status/${id}`;
@@ -285,6 +327,7 @@ function parseArticles(html: string): ScrapedArticle[] {
     }
 
     if (text && authorUsername) {
+      const mediaUrls = extractMediaFromHtml(articleHtml);
       articles.push({
         authorUsername,
         authorName,
@@ -292,6 +335,7 @@ function parseArticles(html: string): ScrapedArticle[] {
         text,
         createdAt,
         isMain: false, // set later
+        mediaUrls: mediaUrls.length > 0 ? mediaUrls : undefined,
       });
     }
   }
