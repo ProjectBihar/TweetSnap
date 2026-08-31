@@ -297,6 +297,68 @@ async function fetchTweetEnriched(
     }
   }
 
+  // Tier 2c: ALWAYS scrape x.com for thread detection.
+  // Even if syndication returned text + metrics, we need to scrape to
+  // detect if this tweet is part of a thread (same-author articles).
+  // This is independent of conversation_count/self_thread from syndication.
+  if (!post.isThread && depth === 0) {
+    const authorUsername = post.author.username || username;
+    if (authorUsername) {
+      // Check if we already scraped (Tier 2 might have scraped)
+      // If not, scrape now specifically for thread detection
+      let scrapeResult: Awaited<ReturnType<typeof scrapeXTweet>> = null;
+
+      // Re-scrape only if we didn't already scrape in Tier 2
+      // (the Tier 2 scrapeResult is in scope but not accessible here, so
+      // we check if threadPosts are already populated)
+      if (!post.isThread) {
+        console.log(`[fetch] checking for thread via x.com/@${authorUsername}`);
+        scrapeResult = await scrapeXTweet(authorUsername, id);
+      }
+
+      if (scrapeResult && scrapeResult.sameAuthorArticles.length > 0) {
+        // Thread detected! Same-author articles found in x.com HTML.
+        const threadPosts = scrapeResult.sameAuthorArticles
+          .filter((a) => a.text && a.text.length > 0) // only those with text
+          .slice(0, 25) // already in chronological order from HTML
+          .map((a) => {
+            const trimmedText = a.text.trimEnd();
+            const endsWithEllipsis = trimmedText.endsWith("…") || trimmedText.endsWith("...");
+            if (endsWithEllipsis) {
+              console.log(`[fetch] thread post text might be truncated (${a.text.length} chars)`);
+            }
+            return {
+              id: "",
+              text: a.text,
+              author: {
+                id: "",
+                name: a.authorName || post.author.name,
+                username: a.authorUsername,
+                avatarUrl: a.authorAvatarUrl || post.author.avatarUrl,
+                verified: post.author.verified,
+                verifiedVariant: post.author.verifiedVariant,
+              },
+              metrics: a.metrics || {},
+              createdAt: a.createdAt!,
+              media: a.mediaUrls
+                ? a.mediaUrls.map((url) => ({ url, type: "image" as const }))
+                : [],
+              isThread: true,
+              threadPosts: [],
+            };
+          });
+
+        if (threadPosts.length > 0) {
+          post.isThread = true;
+          post.threadPosts = threadPosts;
+          console.log(
+            `[fetch] thread detected via scraper: ${threadPosts.length} posts`
+          );
+        }
+      }
+    }
+  }
+
   // Tier 2b: Try to scrape the QUOTED tweet's full text if it might be truncated.
   //
   // The syndication endpoint embeds `quoted_tweet` in the response, but:

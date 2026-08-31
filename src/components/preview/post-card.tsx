@@ -321,10 +321,51 @@ export function ThreadCard({ state, ref, cardWidth = 550 }: { state: EditorState
   const post = state.post;
   const subPosts = post?.threadPosts ?? [];
   if (subPosts.length === 0) return <PostCard ref={ref} state={state} asExportTarget cardWidth={cardWidth} />;
+
+  // Thread layout: main tweet + thread posts, connected by a vertical line
+  // The line runs through the avatar area (left side), matching X.com's thread UI.
+  // First tweet has the platform logo; subsequent tweets do NOT.
   return (
-    <div ref={ref} style={{ display: "flex", flexDirection: "column", gap: 10, width: cardWidth, height: "auto" }}>
+    <div
+      ref={ref}
+      style={{
+        display: "flex",
+        flexDirection: "column",
+        width: cardWidth,
+        height: "auto",
+        background: state.appearance.theme === "dark" ? "#15161A" : "#FFFFFF",
+        borderRadius: state.appearance.curve,
+        overflow: "hidden",
+        border: `1px solid ${state.appearance.theme === "dark" ? "#2F3336" : "#EFF3F4"}`,
+      }}
+    >
+      {/* Main tweet (first in thread) — has platform logo */}
       <PostCard state={state} asExportTarget cardWidth={cardWidth} />
-      {subPosts.map((p, i) => <PostCard key={p.id || i} state={state} post={p} />)}
+
+      {/* Thread posts — each with a vertical connector line on the left */}
+      {subPosts.map((p, i) => (
+        <div
+          key={p.id || i}
+          style={{
+            position: "relative",
+            borderTop: `1px solid ${state.appearance.theme === "dark" ? "#2F3336" : "#EFF3F4"}`,
+          }}
+        >
+          {/* Vertical connector line — runs through the avatar area (left side) */}
+          <div
+            style={{
+              position: "absolute",
+              left: 20, // center of the 40px avatar (40/2 = 20)
+              top: 0,
+              bottom: 0,
+              width: 2,
+              background: state.appearance.theme === "dark" ? "#2F3336" : "#CFD9DE",
+            }}
+          />
+          {/* Thread post — NO platform logo (nested=true hides it) */}
+          <PostCard state={state} post={p} nested />
+        </div>
+      ))}
     </div>
   );
 }

@@ -303,10 +303,14 @@ function parseArticles(html: string): ScrapedArticle[] {
     const text = spans[0] || "";
 
     // Extract timestamp.
+    // Try multiple patterns: <time datetime="...">, content="ISO_DATE", itemProp
     const timeMatch = articleHtml.match(
       /<time[^>]*datetime="([^"]+)"[^>]*>/
     );
-    const createdAt = timeMatch?.[1];
+    const contentDateMatch = articleHtml.match(
+      /content="(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+Z)"/
+    );
+    const createdAt = timeMatch?.[1] || contentDateMatch?.[1];
 
     // Extract avatar URL.
     const avatarMatch = articleHtml.match(
