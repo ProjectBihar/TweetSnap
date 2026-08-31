@@ -153,8 +153,8 @@ export default function Home() {
         {/* Left: brand */}
         <div className="flex items-center gap-3 min-w-0">
           <Image
-            src="/tweetshot-logo.svg"
-            alt="TweetShot"
+            src="/tweetsnap-logo.svg"
+            alt="TweetSnap"
             width={32}
             height={32}
             className="flex-shrink-0"
@@ -162,7 +162,7 @@ export default function Home() {
           />
           <div className="flex items-center gap-2 min-w-0">
             <h1 className="text-base font-bold tracking-tight text-foreground truncate">
-              TweetShot
+              TweetSnap
             </h1>
           </div>
         </div>
