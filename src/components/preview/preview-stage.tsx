@@ -170,6 +170,9 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
           marginTop: -(cardH / 2),
           background: tokens.cardBg,
           overflow: "hidden",
+          // Apply corner curve to the canvas wrapper (not just the inner card).
+          // Portrait: no radius (card fills canvas). Landscape: use appearance.curve.
+          borderRadius: isFixedHeight ? 0 : state.appearance.curve,
         }}
       >
         {/* Inner wrapper — scales the card down if content overflows the
