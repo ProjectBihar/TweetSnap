@@ -67,6 +67,10 @@ function AvatarBase({ author, theme, size = "standard", customSize }: Props) {
         flexShrink: 0,
         background: placeholderBg,
         position: "relative",
+        // zIndex ensures the avatar renders ABOVE the thread connector line
+        // (which has zIndex: 2 in ThreadStack). Without this, the line would
+        // cross over the avatar instead of going behind it.
+        zIndex: 3,
       }}
     >
       <img

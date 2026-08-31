@@ -593,6 +593,120 @@ async function fetchTweetEnriched(
         `(elapsed=${budget.elapsed()}ms)`
       );
     }
+
+    // ── Tier 3a: Per-post enrichment (fix truncated text + missing metrics) ──
+    // The x.com conversation page truncates thread post text to ~280 chars.
+    // To get FULL text + per-tweet metrics, we fetch each thread post via
+    // syndication individually. This is the only way to get untruncated text
+    // and per-tweet engagement counts.
+    //
+    // We do this IN PARALLEL (Promise.all) with a concurrency limit to
+    // keep total time low. If budget runs out, we stop enriching and keep
+    // whatever we have (truncated text is better than no text).
+    //
+    // IMPORTANT: We use fetchSyndicationRaw directly (not the full
+    // fetchTweetEnriched pipeline) to avoid re-scraping each post's x.com
+    // page. Syndication alone gives us note_tweet.text (full untruncated
+    // text) + metrics — that's all we need.
+    //
+    if (budget.hasBudget()) {
+      const allPosts = [
+        ...(post.parentChain ?? []),
+        ...post.threadPosts,
+      ].filter((p) => p.id && /^\d{15,25}$/.test(p.id)); // only real tweet IDs
+
+      if (allPosts.length > 0) {
+        console.log(
+          `[fetch] enriching ${allPosts.length} thread posts via syndication ` +
+          `(elapsed=${budget.elapsed()}ms)`
+        );
+
+        const CONCURRENCY = 3; // 3 parallel fetches (syndication is fast, x.com scrape is rate-limited)
+        const enrichedCount = { value: 0 };
+
+        async function enrichPost(threadPost: PostModel): Promise<void> {
+          if (!budget.hasBudget()) return;
+          try {
+            const rawPost = await fetchSyndicationRaw(threadPost.id, post.author.username);
+            if (!rawPost) return;
+            const enriched = normalizeSyndication(rawPost);
+            if (!enriched) return;
+
+            let changed = false;
+            // Overwrite metrics (syndication returns accurate per-tweet metrics).
+            if (enriched.metrics && Object.keys(enriched.metrics).length > 0) {
+              threadPost.metrics = enriched.metrics;
+              changed = true;
+            }
+            // Overwrite media if enriched has more.
+            if (enriched.media.length > threadPost.media.length) {
+              threadPost.media = enriched.media;
+              changed = true;
+            }
+            // Use enriched createdAt (more accurate than snowflake-derived).
+            if (enriched.createdAt) {
+              threadPost.createdAt = enriched.createdAt;
+              changed = true;
+            }
+            // Use enriched author info (more accurate name, avatar, verified).
+            if (enriched.author) {
+              threadPost.author = enriched.author;
+              changed = true;
+            }
+
+            // ── Text enrichment: scrape x.com if syndication truncated the text ──
+            // Syndication returns truncated text (~280 chars) for note tweets
+            // unless `note_tweet.text` is present. When it's missing, we MUST
+            // scrape x.com to get the full text. This is the only way to get
+            // untruncated thread post text.
+            //
+            // Detection: if note_tweet exists but .text is missing, OR the
+            // current text ends mid-word/mid-sentence, scrape for full text.
+            const needsTextScrape =
+              (rawPost.note_tweet && !rawPost.note_tweet.text) ||
+              (enriched.text.length >= 270 && !/[.!?…]\s*$/.test(enriched.text.trim()));
+
+            if (needsTextScrape && budget.hasBudget()) {
+              const scraped = await scrapeXTweetCached(
+                post.author.username,
+                threadPost.id,
+                budget
+              );
+              if (scraped && scraped.mainText && scraped.mainText.length > enriched.text.length) {
+                enriched.text = scraped.mainText;
+                // Merge scraped metrics too (in case syndication missed some).
+                if (scraped.metrics) {
+                  enriched.metrics = { ...enriched.metrics, ...scraped.metrics };
+                  threadPost.metrics = enriched.metrics;
+                }
+              }
+            }
+
+            // Now overwrite text if enriched (possibly scraped) is longer.
+            if (enriched.text.length > threadPost.text.length) {
+              threadPost.text = enriched.text;
+              changed = true;
+            }
+
+            if (changed) enrichedCount.value++;
+          } catch {
+            // Silently skip — keep scrape data
+          }
+        }
+
+        // Process in batches of CONCURRENCY
+        for (let i = 0; i < allPosts.length; i += CONCURRENCY) {
+          if (!budget.hasBudget()) break;
+          const batch = allPosts.slice(i, i + CONCURRENCY);
+          await Promise.all(batch.map(enrichPost));
+        }
+
+        console.log(
+          `[fetch] enriched ${enrichedCount.value}/${allPosts.length} thread posts ` +
+          `(elapsed=${budget.elapsed()}ms)`
+        );
+      }
+    }
   }
 
   // ── Tier 3b: Fallback ancestor walk (cross-author replies only) ─────────

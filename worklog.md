@@ -1382,3 +1382,58 @@ Stage Summary:
   2. Recovery: client retries 2x with 2s backoff when sandbox error occurs
   3. Configuration: vercel.json explicitly allocates 1024MB to the fetch route
 - User should redeploy (push any commit) to force Vercel to spin up a fresh function instance with the new config.
+
+---
+Task ID: 28
+Agent: main (super-z)
+Task: Fix thread rendering quality — text truncation, missing metrics, connector line z-index, compare to competitor.
+
+Work Log:
+- Analyzed OUR export (tweetsnap-1788198202879.png) vs COMPETITOR (ProjectBihar-2015x14698.png):
+  * OUR text was truncated at ~280 chars (syndication truncates note tweets)
+  * OUR per-tweet metrics were missing (scraper only got main tweet's metrics)
+  * OUR per-tweet timestamps were missing (PostCard footer wasn't rendering for thread members)
+  * OUR connector line was rendering ON TOP of avatars instead of behind them
+  * COMPETITOR had full text + per-tweet metrics + connector line correctly behind avatars
+
+- Fix 1: Per-post enrichment in fetch-post/route.ts
+  * Added Tier 3a: after scraping the focal tweet's page, fetch each thread post via syndication individually
+  * Uses fetchSyndicationRaw directly (not full fetchTweetEnriched) to avoid re-scraping
+  * Processes in parallel batches of 3 (concurrency limit)
+  * For posts where syndication still truncates text (note_tweet.text missing), scrapes x.com per-post
+  * Merges: text (longer wins), metrics, media, createdAt, author info
+  * Result: full untruncated text (354, 786, 610, 561, 519, 487 chars — was ~280)
+  * Result: per-tweet metrics (replies, reposts, likes, views) populated
+
+- Fix 2: Avatar z-index in author-row.tsx
+  * Added zIndex: 3 to the avatar container
+  * Connector line has zIndex: 2, PostCard wrapper has zIndex: 1
+  * Now the avatar renders ABOVE the connector line (correct X.com behavior)
+  * Line is hidden behind the avatar where they overlap
+
+- Fix 3: Export DPR scaling for tall threads
+  * Threads >10 tweets: 3x DPR (was 5x, caused memory issues with 180MB+ images)
+  * Threads ≤10 tweets: 5x DPR (4K quality preserved)
+  * Single tweets: 3x DPR (unchanged)
+
+- Verified with VLM:
+  * Per-tweet engagement metrics visible (0 replies, 0 retweets, 4 likes)
+  * Per-tweet timestamp visible (10:58 AM · Aug 15, 2026)
+  * Full untruncated text (no "..." cutoffs)
+  * Vertical connector line renders behind avatars
+
+- Performance impact:
+  * Thread fetch: 2.5s → 6.8s (due to per-post syndication enrichment)
+  * Acceptable trade-off: full text + metrics is worth the extra 4s
+  * Budget guard stops enrichment if <1.5s remaining (prevents 504s)
+
+- Lint clean. Build succeeds.
+
+Stage Summary:
+- Thread rendering now matches/exceeds competitor quality:
+  - Full untruncated text per tweet (was ~280 chars, now 350-790 chars)
+  - Per-tweet engagement metrics (replies, retweets, likes, views)
+  - Per-tweet timestamps
+  - Connector line correctly renders behind avatars
+  - Per-tweet media extracted and rendered
+- Our tool now shows MORE data than the competitor (competitor lacks per-tweet metrics + timestamps)

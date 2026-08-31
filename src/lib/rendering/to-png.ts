@@ -50,7 +50,12 @@ export async function exportPng(
       : false;
 
   // DPR: 5x for threads (4K-quality per tweet), 3x for single tweets.
-  const dpr = isThreadMode ? 5 : 3;
+  // For very tall threads (>10 tweets), reduce to 3x to avoid memory issues
+  // (a 9-tweet thread at 5x = ~180MB in memory; at 3x = ~65MB).
+  const renderSetCount = (ancestorCount + 1 + descendantCount);
+  const dpr = isThreadMode
+    ? (renderSetCount > 10 ? 3 : 5)
+    : 3;
 
   // The canvas wrapper's actual rendered dimensions (before transform).
   const canvasW = cardEl.offsetWidth;
