@@ -232,12 +232,19 @@ export const MinimalistPostCard = forwardRef<HTMLDivElement, MinimalistProps>(
           </div>
         )}
 
-        {/* MEDIA — same as Standard */}
-        {c.media.length > 0 && (
-          <div style={{ marginTop: tokens.spacing.mediaTopMargin }}>
-            <MediaBlock media={c.media} theme={appearance.theme} borderRadius={tokens.card.mediaBorderRadius} />
-          </div>
-        )}
+        {/* MEDIA — own media + optionally parent's media (showParentMedia) */}
+        {(() => {
+          const parentMedia = (state.thread.showParentMedia && c.parentPost?.media)
+            ? c.parentPost.media
+            : [];
+          const allMedia = [...parentMedia, ...c.media];
+          if (allMedia.length === 0) return null;
+          return (
+            <div style={{ marginTop: tokens.spacing.mediaTopMargin }}>
+              <MediaBlock media={allMedia} theme={appearance.theme} borderRadius={tokens.card.mediaBorderRadius} />
+            </div>
+          );
+        })()}
 
         {/* "Replying to" indicator — same as Standard */}
         {c.inReplyToUsername && (

@@ -241,12 +241,21 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
         </div>
       )}
 
-      {/* Media */}
-      {c.media.length > 0 && (
-        <div style={{ marginTop: tokens.spacing.mediaTopMargin }}>
-          <MediaBlock media={c.media} theme={appearance.theme} borderRadius={tokens.card.mediaBorderRadius} />
-        </div>
-      )}
+      {/* MEDIA — own media + optionally parent's media (showParentMedia).
+          When showParentMedia is enabled and the parent post has media,
+          the parent's media is prepended to the current tweet's media. */}
+      {(() => {
+        const parentMedia = (!nested && thread.showParentMedia && c.parentPost?.media)
+          ? c.parentPost.media
+          : [];
+        const allMedia = [...parentMedia, ...c.media];
+        if (allMedia.length === 0) return null;
+        return (
+          <div style={{ marginTop: tokens.spacing.mediaTopMargin }}>
+            <MediaBlock media={allMedia} theme={appearance.theme} borderRadius={tokens.card.mediaBorderRadius} />
+          </div>
+        );
+      })()}
 
       {/* Quoted tweet — recursive */}
       {thread.showQuotedPost && c.quotedPost && (
