@@ -6,6 +6,7 @@ import type { EditorState, OutputRatioId } from "@/models/editor";
 import { resolveRatio } from "@/config/ratios";
 import { THEME_TOKENS } from "@/config/themes";
 import { PostCard, ThreadCard } from "./post-card";
+import { MinimalistPostCard } from "./minimalist-post-card";
 import { computeBestFit } from "@/lib/rendering/best-fit";
 
 type Props = {
@@ -120,6 +121,7 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
   };
 
   const showThread = state.thread.mode === "full-thread" && state.post?.threadPosts?.length;
+  const isMinimalist = state.appearance.style === "minimalist";
 
   return (
     <div
@@ -179,7 +181,14 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
           width: `${100 / cardScale}%`,
           height: isFixedHeight ? `${100 / cardScale}%` : "auto",
         }}>
-          {showThread ? (
+          {isMinimalist ? (
+            <MinimalistPostCard
+              state={state}
+              asExportTarget
+              cardWidth={cardW}
+              fillHeight={isFixedHeight}
+            />
+          ) : showThread ? (
             <ThreadCard state={state} cardWidth={cardW} />
           ) : (
             <PostCard state={state} asExportTarget cardWidth={cardW} fillHeight={isFixedHeight} />
