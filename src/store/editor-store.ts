@@ -74,12 +74,27 @@ export const useEditorStore = create<Store>()(
        * Time/date labels are derived from createdAt so the user can edit them
        * later if they want a different formatting.
        *
-       * If the post is part of a self-thread (has threadPosts), auto-enable
-       * "full-thread" mode so the user sees the full thread by default.
+       * THREAD MODE AUTO-SELECTION:
+       *   - If post has threadPosts (descendants) → auto-enable "full-thread"
+       *     so the user sees the full thread by default.
+       *   - Else if post has parentChain (ancestors) but no descendants →
+       *     stay in "this-post" mode but auto-enable showParentPost so the
+       *     user sees the ancestor context (3 most recent ancestors above).
+       *   - Else (no thread at all) → "this-post" mode, no parent shown.
+       *
+       * The user can always override via the Thread Controls panel.
        */
       loadPostIntoEditor: (post) =>
         set((s) => {
-          const hasThread = (post.threadPosts?.length ?? 0) > 0;
+          const descendantCount = post.threadPosts?.length ?? 0;
+          const ancestorCount = post.parentChain?.length ?? 0;
+          const hasThread = descendantCount > 0 || ancestorCount > 0;
+          // Auto-enable full-thread mode when there are descendants (forward
+          // thread continuation). When only ancestors exist, stay in
+          // this-post mode but auto-show the parent context.
+          const autoMode = descendantCount > 0 ? "full-thread" : s.state.thread.mode;
+          const autoShowParent = ancestorCount > 0 ? true : s.state.thread.showParentPost;
+
           return {
             state: {
               ...s.state,
@@ -99,10 +114,10 @@ export const useEditorStore = create<Store>()(
                 timeLabel: formatTimeLabel(post.createdAt),
                 dateLabel: formatDateLabel(post.createdAt),
               },
-              // Auto-enable full-thread mode when the post has threadPosts.
               thread: {
                 ...s.state.thread,
-                mode: hasThread ? "full-thread" : s.state.thread.mode,
+                mode: hasThread ? autoMode : s.state.thread.mode,
+                showParentPost: autoShowParent,
                 showQuotedPost: post.quotedPost ? true : s.state.thread.showQuotedPost,
               },
             },

@@ -7,6 +7,7 @@ import {
 } from "@/lib/fetch/normalize";
 import { parseRawTweet, type RawTweet } from "@/lib/fetch/schema";
 import { scrapeXTweet, scrapeFullTweetText } from "@/lib/fetch/xcom-scraper";
+import { fetchAncestorChain } from "@/lib/fetch/thread";
 import type { PostModel } from "@/models/post";
 
 export const runtime = "nodejs";
@@ -318,17 +319,40 @@ async function fetchTweetEnriched(
 
       if (scrapeResult && scrapeResult.sameAuthorArticles.length > 0) {
         // Thread detected! Same-author articles found in x.com HTML.
-        const threadPosts = scrapeResult.sameAuthorArticles
-          .filter((a) => a.text && a.text.length > 0) // only those with text
-          .slice(0, 25) // already in chronological order from HTML
-          .map((a) => {
+        // Sort by createdAt ascending (fallback to snowflake ID, which is
+        // chronologically ordered — Twitter snowflake IDs encode timestamps).
+        const sortedArticles = scrapeResult.sameAuthorArticles
+          .filter((a) => a.text && a.text.length > 0)
+          .sort((a, b) => {
+            // Prefer createdAt if both have it.
+            if (a.createdAt && b.createdAt) {
+              return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+            }
+            // Fallback: snowflake ID (numeric string, chronologically ordered).
+            // These are 18-19 digit strings; numeric comparison works.
+            if (a.tweetId && b.tweetId) {
+              if (a.tweetId.length !== b.tweetId.length) {
+                return a.tweetId.length - b.tweetId.length;
+              }
+              return a.tweetId < b.tweetId ? -1 : a.tweetId > b.tweetId ? 1 : 0;
+            }
+            return 0;
+          });
+        const threadPosts = sortedArticles
+          .slice(0, 25) // cap at 25
+          .map((a, idx) => {
             const trimmedText = a.text.trimEnd();
             const endsWithEllipsis = trimmedText.endsWith("…") || trimmedText.endsWith("...");
             if (endsWithEllipsis) {
               console.log(`[fetch] thread post text might be truncated (${a.text.length} chars)`);
             }
+            // Derive createdAt from snowflake ID if missing.
+            // Twitter snowflake: first 41 bits = ms since Twitter epoch (1288834974657).
+            const snowflakeCreatedAt = a.tweetId && !a.createdAt
+              ? new Date(Number(BigInt(a.tweetId) >> 22n) + 1288834974657).toISOString()
+              : a.createdAt;
             return {
-              id: "",
+              id: a.tweetId || `scraper-${idx}-${a.createdAt || snowflakeCreatedAt}`,
               text: a.text,
               author: {
                 id: "",
@@ -339,7 +363,7 @@ async function fetchTweetEnriched(
                 verifiedVariant: post.author.verifiedVariant,
               },
               metrics: a.metrics || {},
-              createdAt: a.createdAt!,
+              createdAt: snowflakeCreatedAt!,
               media: a.mediaUrls
                 ? a.mediaUrls.map((url) => ({ url, type: "image" as const }))
                 : [],
@@ -351,8 +375,16 @@ async function fetchTweetEnriched(
         if (threadPosts.length > 0) {
           post.isThread = true;
           post.threadPosts = threadPosts;
+          // Thread root fallback: if we don't have a parentChain (i.e. focal
+          // is the root or no ancestors were fetched), treat focal as root.
+          // The ancestor walker (later in the pipeline) will overwrite this
+          // with the true root ID if it walks up successfully.
+          if (!post.threadRootId) {
+            post.threadRootId = post.id;
+          }
           console.log(
-            `[fetch] thread detected via scraper: ${threadPosts.length} posts`
+            `[fetch] thread detected via scraper: ${threadPosts.length} posts, ` +
+            `root=${post.threadRootId}`
           );
         }
       }
@@ -462,10 +494,53 @@ async function fetchTweetEnriched(
     }
   }
 
+  // ── Ancestor chain walk ────────────────────────────────────────────────
+  // Walk UP from focal via in_reply_to_status_id_str, fetching each ancestor.
+  // Stops on: cross-author, deleted parent, cycle, depth cap (25), or
+  // 8s time budget. Stores result in post.parentChain (chronological, oldest first).
+  //
+  // Only run at depth=0 (top-level focal). Nested fetches (quotes, parents)
+  // don't need their own ancestor chains — the renderer only walks the
+  // focal's chain.
+  //
+  // IMPORTANT: per user decision, we do NOT abort in-flight fetches when the
+  // user pastes a new URL. The previous walk will complete in the background
+  // and populate the cache; the new paste just starts a new walk.
+  if (depth === 0 && post.inReplyToId && !post.parentChain) {
+    console.log(
+      `[fetch] walking ancestor chain for id=${post.id} ` +
+      `(inReplyTo=${post.inReplyToId}, author=@${post.author.username})`
+    );
+    try {
+      const chain = await fetchAncestorChain(post, async (ancestorId) => {
+        // Reuse the enriched fetch — gives us full metrics, media, etc.
+        return await fetchTweetEnriched(ancestorId, undefined, depth + 1);
+      });
+
+      if (chain.length > 0) {
+        post.parentChain = chain;
+        // Thread root = the oldest ancestor (or focal itself if no ancestors).
+        post.threadRootId = chain[0].id;
+        console.log(
+          `[fetch] ancestor chain populated: ${chain.length} ancestors, ` +
+          `root=${post.threadRootId}`
+        );
+      }
+    } catch (e: any) {
+      console.warn(
+        `[fetch] ancestor chain walk failed for id=${post.id}: ${e.message}`
+      );
+    }
+  }
+
   // Thread reconstruction: if the tweet has a self_thread OR conversation_count > 1,
   // try to fetch individual thread tweets via syndication first, then fall back
   // to scraping x.com.
   if ((raw.self_thread || (raw.conversation_count && raw.conversation_count > 1)) && depth === 0) {
+    // Track thread root from syndication's self_thread field.
+    if (raw.self_thread?.id_str && !post.threadRootId) {
+      post.threadRootId = raw.self_thread.id_str;
+    }
     const authorUsername = post.author.username || username;
     
     // Strategy 1: Try to fetch individual thread tweets via syndication API.
@@ -481,20 +556,26 @@ async function fetchTweetEnriched(
       );
       const scrapeResult = await scrapeXTweet(authorUsername, id);
       if (scrapeResult && scrapeResult.sameAuthorArticles.length > 0) {
-        // Filter to same-author articles, sort by createdAt, cap at 25.
+        // Filter to same-author articles, sort by createdAt (snowflake ID fallback),
+        // cap at 25.
         const threadPosts: PostModel[] = scrapeResult.sameAuthorArticles
-          .filter((a) => a.createdAt) // only those with a parseable timestamp
+          .filter((a) => a.text && a.text.length > 0)
           .sort((a, b) => {
-            const ta = new Date(a.createdAt!).getTime();
-            const tb = new Date(b.createdAt!).getTime();
-            return ta - tb;
+            if (a.createdAt && b.createdAt) {
+              return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+            }
+            if (a.tweetId && b.tweetId) {
+              if (a.tweetId.length !== b.tweetId.length) {
+                return a.tweetId.length - b.tweetId.length;
+              }
+              return a.tweetId < b.tweetId ? -1 : a.tweetId > b.tweetId ? 1 : 0;
+            }
+            return 0;
           })
           .slice(0, 25)
-          .map((a) => {
+          .map((a, idx) => {
             // Truncation detection: if the scraped text ends with ellipsis
-            // or is exactly ~280 chars, it might be truncated. We can't
-            // fetch the full text for each thread post individually (rate
-            // limits), so we just flag it in the console.
+            // or is exactly ~280 chars, it might be truncated.
             const trimmedText = a.text.trimEnd();
             const endsWithEllipsis = trimmedText.endsWith("…") || trimmedText.endsWith("...");
             if (endsWithEllipsis) {
@@ -503,8 +584,13 @@ async function fetchTweetEnriched(
               );
             }
 
+            // Derive createdAt from snowflake ID if missing.
+            const snowflakeCreatedAt = a.tweetId && !a.createdAt
+              ? new Date(Number(BigInt(a.tweetId) >> 22n) + 1288834974657).toISOString()
+              : a.createdAt;
+
             return {
-              id: "",
+              id: a.tweetId || `scraper-${idx}-${a.createdAt || snowflakeCreatedAt}`,
               text: a.text,
               author: {
                 id: "",
@@ -515,7 +601,7 @@ async function fetchTweetEnriched(
                 verifiedVariant: post.author.verifiedVariant,
               },
               metrics: a.metrics || {},
-              createdAt: a.createdAt!,
+              createdAt: snowflakeCreatedAt!,
               media: a.mediaUrls
                 ? a.mediaUrls.map((url) => ({ url, type: "image" as const }))
                 : [],
@@ -547,6 +633,34 @@ async function fetchTweetEnriched(
           `[fetch] reconstructed thread from root: ${post.threadPosts.length} posts`
         );
       }
+    }
+  }
+
+  // ── Deduplication: threadPosts vs parentChain ──────────────────────────
+  // The x.com scraper returns ALL same-author articles on the page, which
+  // includes ancestors (tweets BEFORE the focal) AND descendants (tweets
+  // AFTER the focal). The ancestor walker separately populates `parentChain`
+  // with the true ancestors.
+  //
+  // Without deduplication, an ancestor would appear BOTH in parentChain
+  // (rendered above focal) AND in threadPosts (rendered below focal) —
+  // producing a duplicate card in full-thread mode.
+  //
+  // Fix: remove any threadPost whose ID matches an ancestor's ID, OR matches
+  // the focal's ID (the scraper excludes the focal, but be defensive).
+  if (post.parentChain && post.parentChain.length > 0 && post.threadPosts.length > 0) {
+    const ancestorIds = new Set(post.parentChain.map((a) => a.id));
+    const before = post.threadPosts.length;
+    post.threadPosts = post.threadPosts.filter((t) => {
+      if (t.id === post.id) return false; // exclude focal
+      if (ancestorIds.has(t.id)) return false; // exclude ancestors
+      return true;
+    });
+    const removed = before - post.threadPosts.length;
+    if (removed > 0) {
+      console.log(
+        `[fetch] dedup: removed ${removed} threadPosts that are ancestors or focal`
+      );
     }
   }
 

@@ -1202,3 +1202,70 @@ Stage Summary:
 - Avatar is now vertically centered against the 2-line text block (display name + @username)
 - Matches the user's reference screenshot exactly
 - Both parent and quoted tweets use the same alignment (alignItems: "center")
+
+---
+Task ID: 25
+Agent: main (super-z)
+Task: Implement Thread Detection + Reply Focus interaction architecture — ancestor chain walking, ThreadStack rendering, dual-mode canvas, high-quality thread export.
+
+Work Log:
+- Phase 1: Updated PostModel with `parentChain?: PostModel[]` field (chronological ancestors, oldest first) and `threadRootId?: string` for cache-by-root. Kept `parentPost` (single-level) for backwards compat.
+- Phase 2: Added `fetchAncestorChain()` to `src/lib/fetch/thread.ts` — walks UP via inReplyToId, stops on cross-author / deleted parent / cycle / 25-depth / 8s time budget. Also added `buildRenderSet()` and `sliceContextMode()` helpers.
+- Phase 3: Wired ancestor chain into `src/app/api/fetch-post/route.ts`:
+  * Always scrapes x.com (even when syndication succeeds) for thread detection
+  * Sorts sameAuthorArticles by createdAt ascending (fallback to snowflake ID, which encodes timestamps)
+  * Derives createdAt from snowflake ID when missing: `new Date(Number(BigInt(id) >> 22n) + 1288834974657)`
+  * Deduplicates: removes threadPosts whose ID matches an ancestor or the focal (prevents double-rendering in full-thread mode)
+  * Extended scraper to extract tweetId from article permalinks
+- Phase 4: Replaced ThreadCard with ThreadStack in `src/components/preview/post-card.tsx`:
+  * Three render modes: this-tweet (focal only), context (focal + last 3 ancestors), full-thread (entire chain)
+  * Continuous vertical connector line rendered per-card, concatenating visually into one unbroken line
+  * Line geometry: first card starts at avatar center, last card ends at avatar center, middle cards span full height
+  * Line position computed from scaled tokens (cardPaddingX + avatarSize/2 - 1) so it stays aligned at all slider settings
+  * Line rendered at zIndex: 2 (above PostCard's zIndex: 1) so it's visible over the card's white background
+  * Focal card gets branding logo (asThreadMember=false); ancestors/descendants don't (asThreadMember=true)
+  * Each card renders its own media (no parent media merge — each card is independent)
+  * Removed old embedded parentPost block from PostCard (replaced by ThreadStack rendering ancestors as separate cards)
+- Phase 5: Dual-mode canvas in `src/components/preview/preview-stage.tsx`:
+  * ≤4 tweets in render set: fit-to-screen (overflow: hidden, scale to fit, current behavior)
+  * >4 tweets: scrollable viewport (overflow: auto, natural scale, vertical scroll, thin scrollbar)
+  * Card wrapper positioning switches: absolute+centered (fit mode) vs relative+top (scroll mode)
+  * transformOrigin switches: center center (fit) vs top center (scroll)
+- Phase 6: Thread Controls UI in `src/components/editor/thread-controls.tsx`:
+  * "Thread detected (N posts)" header with total count
+  * "This tweet" / "Full thread (N)" toggle buttons
+  * Helper text shows ancestor/descendant breakdown
+  * "Reply focus" section with "Show parent tweet(s)" + "Show parent media" toggles
+  * When in Full Thread mode, Reply Focus toggles are DISABLED with tooltip "Included in full thread"
+  * Per-tweet context text: "1 ancestor available" or "Included in full thread"
+- Phase 7: High-quality 4K+ export in `src/lib/rendering/to-png.ts`:
+  * Single tweet: 3x DPR (was already 3x, kept)
+  * Thread mode (renderSet > 1): 5x DPR → 2750px wide @ 550 cardWidth (close to 4K width)
+  * Removed explicit width/height override in style (let clone use natural size — prevents content clipping)
+  * Set overflow: visible in export style to prevent content clipping
+- Phase 8: Auto-mode selection in `src/store/editor-store.ts`:
+  * If focal has descendants (threadPosts) → auto-enable "full-thread" mode
+  * Else if focal has ancestors (parentChain) but no descendants → stay in "this-post" mode but auto-enable showParentPost (context mode)
+  * Else → "this-post" mode, no parent shown
+
+- Also added `?url=` query param support to `src/app/page.tsx` for shareable links + easier testing.
+
+- Tested with Naval's "How to Get Rich" thread (40 posts):
+  * Pasting tweet #2 (mid-thread) → ancestor chain walks up 1 level (root), scraper finds 24 descendants after dedup
+  * "Thread detected (26 posts)" shown in UI
+  * "Full thread (26)" auto-selected
+  * Canvas switches to scrollable viewport (26 > 4 threshold)
+  * Export: 2420x16384px PNG at 4.3MB — all 26 tweets rendered with connector line, per-tweet metrics, avatars, timestamps
+
+- Lint clean. Build succeeds. Type-check has only pre-existing errors (PostCard forwardRef + normalize null vs undefined) that existed before this task.
+
+Stage Summary:
+- Thread Detection + Reply Focus interaction fully implemented per the architecture plan.
+- Three render modes work: this-tweet (focal only), context (focal + 3 ancestors), full-thread (entire chain).
+- Ancestor chain walker with cycle protection, cross-author stop, 25-depth cap, 8s time budget.
+- Scraper now extracts tweet IDs from article permalinks + derives createdAt from snowflake IDs.
+- Deduplication prevents ancestors from appearing twice (in both parentChain and threadPosts).
+- Dual-mode canvas: fit-to-screen for ≤4 tweets, scrollable viewport for >4 tweets.
+- Reply Focus toggles correctly disabled in Full Thread mode with explanatory text.
+- High-quality 5x DPR export for threads (2420x16384px for 26-tweet thread = 4.3MB).
+- Connector line visible through avatars (zIndex: 2, above PostCard's white background).

@@ -5,7 +5,7 @@ import { Maximize2, Minimize2, ZoomIn, ZoomOut } from "lucide-react";
 import type { EditorState, OutputRatioId } from "@/models/editor";
 import { resolveRatio } from "@/config/ratios";
 import { THEME_TOKENS } from "@/config/themes";
-import { PostCard, ThreadCard } from "./post-card";
+import { PostCard, ThreadStack } from "./post-card";
 import { MinimalistPostCard } from "./minimalist-post-card";
 import { AnimatedDotGrid } from "./animated-dot-grid";
 import { computeBestFit } from "@/lib/rendering/best-fit";
@@ -98,16 +98,49 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
     ? Math.min(1, (ratio.cardHeight || cardNaturalH) / cardNaturalH)
     : 1;
 
+  // Determine if we should render ThreadStack (thread mode or context mode with ancestors).
+  // ThreadStack handles: this-tweet mode, context mode (this-tweet + show parent),
+  // and full-thread mode.
+  const hasAncestors = (state.post?.parentChain?.length ?? 0) > 0;
+  const hasDescendants = (state.post?.threadPosts?.length ?? 0) > 0;
+  const showThread = state.thread.mode === "full-thread"
+    || (state.thread.mode === "this-post" && state.thread.showParentPost && hasAncestors);
+  const isMinimalist = state.appearance.style === "minimalist";
+
+  // ── Dual-mode canvas ────────────────────────────────────────────────────
+  // When the render set has <= 4 tweets: fit-to-screen (scale card to fit
+  //   the stage; overflow: hidden on stage).
+  // When > 4 tweets (long thread in full-thread mode): scrollable viewport
+  //   (card at natural scale, stage scrolls vertically).
+  //
+  // Count render-set size to decide. We compute it from the same data
+  // ThreadStack uses internally.
+  const focalAncestorCount = state.post?.parentChain?.length ?? 0;
+  const focalDescendantCount = state.post?.threadPosts?.length ?? 0;
+  const renderSetSize = showThread
+    ? (state.thread.mode === "full-thread"
+        ? focalAncestorCount + 1 + focalDescendantCount
+        : state.thread.showParentPost
+          ? Math.min(focalAncestorCount, 3) + 1
+          : 1)
+    : 1;
+  // Scroll mode kicks in when the thread is too long to fit readable text.
+  // Threshold: > 4 tweets in the render set.
+  const useScrollViewport = showThread && renderSetSize > 4;
+
   // Fit-to-screen: scale the card to fit within the stage.
+  // For scroll mode: don't fit-to-screen — render at natural scale + scroll.
   const stagePadding = 48;
   const zoomBarHeight = 56;
   const availW = Math.max(stageSize.w - stagePadding * 2, 0);
   const availH = Math.max(stageSize.h - stagePadding * 2 - zoomBarHeight, 0);
-  const fitScale = Math.min(
-    availW / cardW,
-    availH / cardH,
-    1.5
-  );
+  const fitScale = useScrollViewport
+    ? 1  // natural scale in scroll mode; user can zoom in/out
+    : Math.min(
+        availW / cardW,
+        availH / cardH,
+        1.5
+      );
   const finalScale = (fitScale || 0.0001) * userZoom;
 
   // Stage background is ALWAYS light — the card theme only affects the
@@ -125,9 +158,6 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
     }
   };
 
-  const showThread = state.thread.mode === "full-thread" && state.post?.threadPosts?.length;
-  const isMinimalist = state.appearance.style === "minimalist";
-
   return (
     <div
       ref={stageRef}
@@ -136,10 +166,18 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
         width: "100%",
         height: "100%",
         background: stageBg,
-        overflow: "hidden", // NEVER scroll the page — always fit.
+        // Dual-mode: fit-to-screen (overflow hidden) OR scrollable viewport.
+        // For long threads (>4 tweets), allow vertical scroll so each tweet
+        // card renders at its natural readable density.
+        overflow: useScrollViewport ? "auto" : "hidden",
+        // In scroll mode, don't center vertically — content starts at the top.
+        // In fit mode, center the card.
         display: "flex",
-        alignItems: "center",
+        alignItems: useScrollViewport ? "flex-start" : "center",
         justifyContent: "center",
+        // Scrollbar styling — match the warm off-white theme.
+        scrollbarWidth: "thin",
+        scrollbarColor: `${lightTokens?.cardBorder ?? "#C4BCB0"} transparent`,
       }}
     >
       {/* Animated dot grid background — canvas-based, dots drift synchronously */}
@@ -150,7 +188,10 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
           at its natural size (cardWidth × auto/fixed height).
           For portrait ratios: card fills the canvas (fillHeight = true).
           The card has no border/shadow — it IS the canvas.
-          Content is centered vertically inside the card via justify-content. */}
+          Content is centered vertically inside the card via justify-content.
+
+          In scroll mode (long thread): the card renders at natural scale and
+          the stage scrolls vertically. Top padding gives breathing room. */}
       <div
         ref={cardWrapperRef}
         data-tweetsnap-card
@@ -158,12 +199,14 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
           width: cardW,
           height: isFixedHeight ? cardH : "auto",
           transform: `scale(${finalScale || 0.0001})`,
-          transformOrigin: "center center",
-          position: "absolute",
-          top: "50%",
-          left: "50%",
-          marginLeft: -(cardW / 2),
-          marginTop: -(cardH / 2),
+          transformOrigin: useScrollViewport ? "top center" : "center center",
+          position: useScrollViewport ? "relative" : "absolute",
+          top: useScrollViewport ? "auto" : "50%",
+          left: useScrollViewport ? "auto" : "50%",
+          marginTop: useScrollViewport ? (stagePadding) : -(cardH / 2),
+          marginBottom: useScrollViewport ? (stagePadding + zoomBarHeight) : 0,
+          marginLeft: useScrollViewport ? "auto" : -(cardW / 2),
+          marginRight: useScrollViewport ? "auto" : 0,
           background: canvasBg,
           overflow: "hidden",
           // Apply corner curve to the canvas wrapper (not just the inner card).
@@ -188,7 +231,7 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
               fillHeight={isFixedHeight}
             />
           ) : showThread ? (
-            <ThreadCard state={state} cardWidth={cardW} />
+            <ThreadStack state={state} cardWidth={cardW} />
           ) : (
             <PostCard state={state} asExportTarget cardWidth={cardW} fillHeight={isFixedHeight} />
           )}

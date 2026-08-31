@@ -23,6 +23,10 @@ type CardProps = {
   /** When true, the card fills the full canvas height (portrait mode).
    *  Removes border/shadow (card = canvas) and centers content vertically. */
   fillHeight?: boolean;
+  /** When true, this card is rendered as a non-focal member of a ThreadStack.
+   *  Suppresses the platform branding logo (only the focal card gets it).
+   *  Used by ThreadStack for ancestor and descendant cards. */
+  asThreadMember?: boolean;
 };
 
 function getColors(theme: "light" | "dark") {
@@ -54,7 +58,7 @@ function resolveContent(state: EditorState, post: PostModel | null | undefined) 
 }
 
 export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
-  { state, post, asExportTarget = false, depth = 0, nested = false, cardWidth = 550, fillHeight = false },
+  { state, post, asExportTarget = false, depth = 0, nested = false, cardWidth = 550, fillHeight = false, asThreadMember = false },
   ref
 ) {
   const { appearance, thread } = state;
@@ -100,9 +104,9 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
       }}
     >
       {/* Platform branding logo (X logo / Twitter bird / none).
-          Rendered for parent tweets only (not quoted).
+          Rendered for the FOCAL tweet only (not quoted, not thread members).
           When BrandingMode.NONE, renders nothing at all. */}
-      {!nested && appearance.brandingMode !== "none" && (
+      {!nested && !asThreadMember && appearance.brandingMode !== "none" && (
         <div style={{
           position: "absolute",
           top: tokens.spacing.cardPaddingY + 4,
@@ -113,15 +117,6 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
             color={appearance.theme === "dark" ? colors.textMuted : "rgb(29, 29, 31)"}
             birdColor={colors.birdBlue}
           />
-        </div>
-      )}
-
-      {/* PARENT POST — when showParentPost is enabled and a parentPost exists.
-          Renders the parent tweet ABOVE the current tweet as a separate block
-          (matching X.com's reply thread display). */}
-      {!nested && thread.showParentPost && c.parentPost && (
-        <div style={{ marginBottom: 16, paddingBottom: 16, borderBottom: `1px solid ${colors.border}` }}>
-          <PostCard state={state} post={c.parentPost} nested depth={depth + 1} cardWidth={cardWidth} />
         </div>
       )}
 
@@ -241,18 +236,15 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
         </div>
       )}
 
-      {/* MEDIA — own media + optionally parent's media (showParentMedia).
-          When showParentMedia is enabled and the parent post has media,
-          the parent's media is prepended to the current tweet's media. */}
+      {/* MEDIA — own media only.
+          In ThreadStack mode, each card renders its own media independently
+          (no parent media merge — ancestor cards are separate stack members
+          with their own MediaBlock). */}
       {(() => {
-        const parentMedia = (!nested && thread.showParentMedia && c.parentPost?.media)
-          ? c.parentPost.media
-          : [];
-        const allMedia = [...parentMedia, ...c.media];
-        if (allMedia.length === 0) return null;
+        if (c.media.length === 0) return null;
         return (
           <div style={{ marginTop: tokens.spacing.mediaTopMargin }}>
-            <MediaBlock media={allMedia} theme={appearance.theme} borderRadius={tokens.card.mediaBorderRadius} />
+            <MediaBlock media={c.media} theme={appearance.theme} borderRadius={tokens.card.mediaBorderRadius} />
           </div>
         );
       })()}
@@ -317,14 +309,88 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
   );
 });
 
-export function ThreadCard({ state, ref, cardWidth = 550 }: { state: EditorState; ref?: React.Ref<HTMLDivElement>; cardWidth?: number }) {
+/**
+ * ThreadStack — renders a vertical stack of tweet cards connected by a
+ * continuous vertical line (matching X.com's thread UI).
+ *
+ * Three render modes (determined by `state.thread.mode` + `showParentPost`):
+ *
+ *   1. "this-post" + showParentPost=false → just focal (1 card)
+ *   2. "this-post" + showParentPost=true  → focal + up to 3 ancestors (context mode)
+ *   3. "full-thread"                      → entire thread: ancestors + focal + descendants
+ *
+ * Layout:
+ *   - Container: cardWidth wide, auto height, white/dark bg, single border + radius.
+ *   - Each card: full PostCard with footer (per-tweet metrics).
+ *   - Focal card (last in this-post/context mode, middle in full-thread):
+ *     gets the platform branding logo. Ancestors/descendants don't.
+ *   - Vertical connector line: absolute-positioned div spanning full stack
+ *     height, in the avatar column (left: avatarSize/2). Color: border gray.
+ *
+ * The line is rendered as a SINGLE continuous div per card, but each div
+ * extends from the top of its card to the bottom — so visually they
+ * concatenate into one unbroken line spanning the entire stack.
+ */
+export function ThreadStack({
+  state,
+  ref,
+  cardWidth = 550,
+}: {
+  state: EditorState;
+  ref?: React.Ref<HTMLDivElement>;
+  cardWidth?: number;
+}) {
   const post = state.post;
-  const subPosts = post?.threadPosts ?? [];
-  if (subPosts.length === 0) return <PostCard ref={ref} state={state} asExportTarget cardWidth={cardWidth} />;
+  if (!post) return null;
 
-  // Thread layout: main tweet + thread posts, connected by a vertical line
-  // The line runs through the avatar area (left side), matching X.com's thread UI.
-  // First tweet has the platform logo; subsequent tweets do NOT.
+  const ancestors = post.parentChain ?? [];
+  const descendants = post.threadPosts ?? [];
+
+  // Determine render set based on mode + Reply Focus toggle.
+  let renderSet: PostModel[];
+  if (state.thread.mode === "full-thread") {
+    // Full thread: ancestors + focal + descendants.
+    renderSet = [...ancestors, post, ...descendants];
+  } else if (state.thread.showParentPost && ancestors.length > 0) {
+    // Context mode: focal + last 3 ancestors (or fewer).
+    const contextDepth = 3;
+    const contextAncestors = ancestors.slice(Math.max(0, ancestors.length - contextDepth));
+    renderSet = [...contextAncestors, post];
+  } else {
+    // This-tweet mode: just focal.
+    renderSet = [post];
+  }
+
+  // If only 1 card, render a plain PostCard (no stack wrapper).
+  if (renderSet.length === 1) {
+    return <PostCard ref={ref} state={state} asExportTarget cardWidth={cardWidth} />;
+  }
+
+  const theme = state.appearance.theme;
+  const isDark = theme === "dark";
+  const stackBg = isDark ? "#15161A" : "#FFFFFF";
+  const stackBorder = isDark ? "#2F3336" : "#EFF3F4";
+  const connectorColor = isDark ? "#2F3336" : "#CFD9DE";
+
+  // Compute scaled tokens (same logic as PostCard uses internally) so the
+  // connector line position stays aligned with the avatar at all slider
+  // settings. Without this, the line would drift away from the avatar when
+  // the user changes Text Size or Padding.
+  const baseTokens = getTokens("parent");
+  const textSizeMultiplier = state.appearance.textSize / 15;
+  const paddingMultiplier = state.appearance.padding / 100;
+  const tokens = scaleTokens(baseTokens, textSizeMultiplier, paddingMultiplier);
+  const AVATAR_SIZE = tokens.avatar.size;
+  const CARD_PAD_X = tokens.spacing.cardPaddingX;
+  const CARD_PAD_Y = tokens.spacing.cardPaddingY;
+  // Connector line center is at the avatar's center (so the line passes
+  // through the middle of every avatar). The -1 offsets for the 2px line
+  // width so the line is centered on the avatar center.
+  const connectorLeft = CARD_PAD_X + AVATAR_SIZE / 2 - 1;
+  // Avatar's vertical center measured from the top of the card.
+  // = cardPaddingY + avatarRadius.
+  const avatarCenterY = CARD_PAD_Y + AVATAR_SIZE / 2;
+
   return (
     <div
       ref={ref}
@@ -333,41 +399,83 @@ export function ThreadCard({ state, ref, cardWidth = 550 }: { state: EditorState
         flexDirection: "column",
         width: cardWidth,
         height: "auto",
-        background: state.appearance.theme === "dark" ? "#15161A" : "#FFFFFF",
+        background: stackBg,
         borderRadius: state.appearance.curve,
         overflow: "hidden",
-        border: `1px solid ${state.appearance.theme === "dark" ? "#2F3336" : "#EFF3F4"}`,
+        border: `1px solid ${stackBorder}`,
+        position: "relative",
       }}
     >
-      {/* Main tweet (first in thread) — has platform logo */}
-      <PostCard state={state} asExportTarget cardWidth={cardWidth} />
+      {renderSet.map((node, i) => {
+        const isActuallyFocal = node.id === post.id || (!post.id && i === renderSet.length - 1);
+        const isFirst = i === 0;
+        const isLast = i === renderSet.length - 1;
 
-      {/* Thread posts — each with a vertical connector line on the left */}
-      {subPosts.map((p, i) => (
-        <div
-          key={p.id || i}
-          style={{
-            position: "relative",
-            borderTop: `1px solid ${state.appearance.theme === "dark" ? "#2F3336" : "#EFF3F4"}`,
-          }}
-        >
-          {/* Vertical connector line — runs through the avatar area (left side) */}
+        // Connector line geometry:
+        //   - First card: line starts at avatar center (top: avatarCenterY),
+        //     extends to bottom of card.
+        //   - Last card: line starts at top of card, extends to avatar center
+        //     (bottom: cardHeight - avatarCenterY).
+        //   - Middle cards: line spans full height (top: 0, bottom: 0).
+        //
+        // This produces a single continuous line from the first avatar's
+        // center to the last avatar's center, passing through all middle
+        // avatars. Matches X.com's thread UI.
+        const lineTop = isFirst ? avatarCenterY : 0;
+        const lineBottom = isLast ? `calc(100% - ${avatarCenterY}px)` : 0;
+
+        return (
           <div
+            key={node.id || `node-${i}`}
             style={{
-              position: "absolute",
-              left: 20, // center of the 40px avatar (40/2 = 20)
-              top: 0,
-              bottom: 0,
-              width: 2,
-              background: state.appearance.theme === "dark" ? "#2F3336" : "#CFD9DE",
+              position: "relative",
+              // Border between cards (except before the first).
+              borderTop: i === 0 ? "none" : `1px solid ${stackBorder}`,
             }}
-          />
-          {/* Thread post — NO platform logo (nested=true hides it) */}
-          <PostCard state={state} post={p} nested />
-        </div>
-      ))}
+          >
+            {/* Vertical connector line — runs through the avatar column.
+                Rendered ON TOP of the PostCard (zIndex 2 > PostCard's 1)
+                so it's visible over the card's white background.
+                The avatar inside the PostCard has its own stacking context
+                (position: relative) and a solid background, so it renders
+                ABOVE the line where they overlap — matching X.com's behavior
+                where the line is hidden behind the avatar. */}
+            <div
+              aria-hidden
+              style={{
+                position: "absolute",
+                left: connectorLeft,
+                top: lineTop,
+                bottom: lineBottom,
+                width: 2,
+                background: connectorColor,
+                zIndex: 2,
+                pointerEvents: "none",
+              }}
+            />
+
+            {/* The tweet card itself.
+                - Focal: full PostCard with branding logo (asThreadMember=false).
+                - Ancestors/descendants: PostCard with asThreadMember=true
+                  (no branding logo). */}
+            <div style={{ position: "relative", zIndex: 1 }}>
+              <PostCard
+                state={state}
+                post={node}
+                asExportTarget
+                asThreadMember={!isActuallyFocal}
+                cardWidth={cardWidth}
+              />
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }
+
+// Backwards compat: ThreadCard is now an alias for ThreadStack.
+// Existing imports of ThreadCard continue to work.
+export const ThreadCard = ThreadStack;
 
 export default memo(PostCard);

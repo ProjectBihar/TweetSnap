@@ -33,6 +33,7 @@ export default function Home() {
   const [exportProgress, setExportProgress] = useState(0);
   const state = useEditorStore((s) => s.state);
   const loadPostIntoEditor = useEditorStore((s) => s.loadPostIntoEditor);
+  const setSourceUrl = useEditorStore((s) => s.setSourceUrl);
   const setTextSize = useEditorStore((s) => s.setTextSize);
   const setPadding = useEditorStore((s) => s.setPadding);
   const setRatio = useEditorStore((s) => s.setRatio);
@@ -59,6 +60,16 @@ export default function Home() {
       loadPostIntoEditor(ALL_FIXTURES[key]);
     }
   }, [mounted, loadPostIntoEditor]);
+
+  // Auto-fetch from ?url=<tweet-url> query param (for testing + shareable links).
+  useEffect(() => {
+    if (!mounted) return;
+    const params = new URLSearchParams(window.location.search);
+    const url = params.get("url");
+    if (url) {
+      setSourceUrl(url);
+    }
+  }, [mounted, setSourceUrl]);
 
   // NOTE: The card theme is decoupled from the page chrome theme.
   // The page chrome (header, sidebar, preview bg) stays on its current

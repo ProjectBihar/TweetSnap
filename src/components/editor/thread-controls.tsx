@@ -12,18 +12,39 @@ export function ThreadControls() {
   const setShowParentMedia = useEditorStore((s) => s.setShowParentMedia);
   const setShowQuotedPost = useEditorStore((s) => s.setShowQuotedPost);
   const post = useEditorStore((s) => s.state.post);
-  const hasThread = (post?.threadPosts?.length ?? 0) > 0;
+
+  // Thread detection: either scraper-found descendants (threadPosts) OR
+  // ancestor-chain walker found parents (parentChain). Either counts as
+  // "this tweet is part of a thread".
+  const descendantCount = post?.threadPosts?.length ?? 0;
+  const ancestorCount = post?.parentChain?.length ?? 0;
+  const hasThread = descendantCount > 0 || ancestorCount > 0;
   const hasParent = !!post?.inReplyToId;
   const hasQuote = !!post?.quotedPost;
+
+  // Total thread size for the "Full thread" button label.
+  // = ancestors + focal (1) + descendants.
+  const totalThreadCount = ancestorCount + 1 + descendantCount;
+
+  // When in full-thread mode, the Reply Focus toggles are not applicable
+  // (ancestors are already included in the full thread). Disable them with
+  // a tooltip explaining why.
+  const isFullThreadMode = thread.mode === "full-thread";
+  const replyFocusDisabled = isFullThreadMode;
 
   return (
     <section className="space-y-2" aria-label="Thread & quote">
       <h2 className="text-sm font-semibold text-foreground">Thread &amp; quote</h2>
 
-      {/* Thread detected section — only shows when thread posts are found */}
+      {/* Thread detected section — only shows when thread posts OR ancestors are found */}
       {hasThread && (
         <div className="space-y-1.5">
-          <Label className="text-xs font-medium text-foreground">Thread detected</Label>
+          <Label className="text-xs font-medium text-foreground">
+            Thread detected
+            <span className="ml-1.5 text-muted-foreground font-normal">
+              ({totalThreadCount} posts)
+            </span>
+          </Label>
           <div className="grid grid-cols-2 gap-1.5">
             <button
               type="button"
@@ -49,11 +70,17 @@ export function ThreadControls() {
                   : "bg-background text-foreground/70 border-border hover:bg-muted"
               )}
             >
-              Full thread ({post?.threadPosts.length})
+              Full thread ({totalThreadCount})
             </button>
           </div>
           <p className="text-[11px] text-muted-foreground">
-            Includes same-author posts above and below.
+            {ancestorCount > 0 && descendantCount > 0
+              ? `${ancestorCount} above + ${descendantCount} below this tweet.`
+              : ancestorCount > 0
+                ? `${ancestorCount} posts above this tweet.`
+                : descendantCount > 0
+                  ? `${descendantCount} posts below this tweet.`
+                  : "Includes same-author posts above and below."}
           </p>
         </div>
       )}
@@ -78,37 +105,73 @@ export function ThreadControls() {
         </div>
       )}
 
-      {/* Parent post toggle */}
-      <div className="flex items-center justify-between py-1">
+      {/* Reply Focus section header — describes the controls below */}
+      <div className="pt-2">
+        <Label className="text-xs font-medium text-foreground">Reply focus</Label>
+        <p className="text-[11px] text-muted-foreground mt-0.5">
+          Choose whether to include the parent tweet or tweets above the pasted reply.
+        </p>
+      </div>
+
+      {/* Parent post toggle.
+          Disabled when:
+          - !hasParent (focal isn't a reply)
+          - isFullThreadMode (ancestors already included in full thread) */}
+      <div
+        className="flex items-center justify-between py-1"
+        title={replyFocusDisabled ? "Ancestors are already included in Full Thread mode" : undefined}
+      >
         <div className="space-y-0.5">
-          <Label htmlFor="parent-post-switch" className="text-xs">Show parent post</Label>
+          <Label
+            htmlFor="parent-post-switch"
+            className={cn("text-xs", replyFocusDisabled && "text-muted-foreground/60")}
+          >
+            Show parent tweet(s)
+          </Label>
           <p className="text-[11px] text-muted-foreground">
-            {hasParent ? "Post is a reply" : "Not a reply"}
+            {replyFocusDisabled
+              ? "Included in full thread"
+              : hasParent
+                ? `${ancestorCount > 0 ? `${ancestorCount} ancestor${ancestorCount > 1 ? "s" : ""} available` : "Post is a reply"}`
+                : "Not a reply"}
           </p>
         </div>
         <Switch
           id="parent-post-switch"
           checked={thread.showParentPost}
           onCheckedChange={setShowParentPost}
-          disabled={!hasParent}
+          disabled={!hasParent || replyFocusDisabled}
         />
       </div>
 
-      {/* Parent media toggle */}
-      <div className="flex items-center justify-between py-1">
+      {/* Parent media toggle.
+          Disabled when:
+          - !hasParent (focal isn't a reply)
+          - isFullThreadMode (each ancestor renders its own media) */}
+      <div
+        className="flex items-center justify-between py-1"
+        title={replyFocusDisabled ? "Each ancestor renders its own media in Full Thread mode" : undefined}
+      >
         <div className="space-y-0.5">
-          <Label htmlFor="parent-media-switch" className="text-xs">Show parent media</Label>
-          <p className="text-[11px] text-muted-foreground">Embed parent&apos;s media</p>
+          <Label
+            htmlFor="parent-media-switch"
+            className={cn("text-xs", replyFocusDisabled && "text-muted-foreground/60")}
+          >
+            Show parent media
+          </Label>
+          <p className="text-[11px] text-muted-foreground">
+            {replyFocusDisabled ? "Per-tweet media" : "Embed parent's media"}
+          </p>
         </div>
         <Switch
           id="parent-media-switch"
           checked={thread.showParentMedia}
           onCheckedChange={setShowParentMedia}
-          disabled={!hasParent}
+          disabled={!hasParent || replyFocusDisabled}
         />
       </div>
 
-      {/* Quoted post toggle */}
+      {/* Quoted post toggle — independent of thread mode */}
       <div className="flex items-center justify-between py-1">
         <div className="space-y-0.5">
           <Label htmlFor="quote-switch" className="text-xs">Show quoted post</Label>

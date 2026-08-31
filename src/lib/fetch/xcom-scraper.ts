@@ -61,6 +61,8 @@ export type ScrapedArticle = {
   metrics?: ScrapedMetrics;
   /** Media URLs extracted from the article's HTML (pbs.twimg.com images). */
   mediaUrls?: string[];
+  /** Tweet ID extracted from the article's permalink (e.g. /user/status/123). */
+  tweetId?: string;
 };
 
 export type ScrapeResult = {
@@ -330,6 +332,19 @@ function parseArticles(html: string): ScrapedArticle[] {
       authorName = decodeEntities(nameMatch[1].trim());
     }
 
+    // Extract tweet ID from the article's permalink.
+    // x.com articles contain <a href="/username/status/1234567890"> links.
+    // We look for the longest status ID in the article (the main tweet's permalink).
+    let tweetId: string | undefined;
+    const statusLinkRe = /href="\/[A-Za-z0-9_]{1,15}\/status\/(\d{15,25})"/g;
+    let statusM: RegExpExecArray | null;
+    let longestId = "";
+    while ((statusM = statusLinkRe.exec(articleHtml)) !== null) {
+      const id = statusM[1];
+      if (id.length > longestId.length) longestId = id;
+    }
+    if (longestId) tweetId = longestId;
+
     if (text && authorUsername) {
       const mediaUrls = extractMediaFromHtml(articleHtml);
       articles.push({
@@ -340,6 +355,7 @@ function parseArticles(html: string): ScrapedArticle[] {
         createdAt,
         isMain: false, // set later
         mediaUrls: mediaUrls.length > 0 ? mediaUrls : undefined,
+        tweetId,
       });
     }
   }

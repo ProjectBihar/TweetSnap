@@ -83,10 +83,20 @@ export const PostModelSchema: z.ZodType<PostModel> = z.lazy(() =>
     quotedPost: PostModelSchema.optional(),
     /** Card preview (link unfurls, like Twitter's article summaries). */
     card: z.any().optional(),
-    /** Reply-to user info, if this tweet is a reply. */
+    /** Direct parent (single-level, for backwards compat).
+     *  Prefer `parentChain` for the full ancestor walk. */
     parentPost: PostModelSchema.optional(),
+    /** Full ancestor chain — chronological (oldest first), capped at 25.
+     *  Populated by `fetchAncestorChain` when focal is a reply.
+     *  Each entry is a fully-normalized PostModel with its own metrics,
+     *  media, timestamp, and author.
+     *  Used by "context mode" (Reply Focus → Show parent tweet(s) ON). */
+    parentChain: z.array(PostModelSchema).optional(),
     isThread: z.boolean(),
     threadPosts: z.array(PostModelSchema),
+    /** ID of the thread root (self_thread.id_str from syndication, or
+     *  the oldest ancestor's id). Used for cache-by-root + graph building. */
+    threadRootId: z.string().optional(),
     /** Language code (e.g. "en", "ja") — affects typography. */
     lang: z.string().optional(),
     /** Source client (e.g. "Twitter Web App"). */
@@ -114,10 +124,20 @@ export type PostModel = {
     imageUrl?: string;
     siteName?: string;
   };
-  /** Parent post, if this tweet is a reply (resolved by the fetch pipeline). */
+  /** Direct parent (single-level, for backwards compat).
+   *  Prefer `parentChain` for the full ancestor walk. */
   parentPost?: PostModel;
+  /** Full ancestor chain — chronological (oldest first), capped at 25.
+   *  Populated by `fetchAncestorChain` when focal is a reply.
+   *  Each entry is a fully-normalized PostModel with its own metrics,
+   *  media, timestamp, and author.
+   *  Used by "context mode" (Reply Focus → Show parent tweet(s) ON). */
+  parentChain?: PostModel[];
   isThread: boolean;
   threadPosts: PostModel[];
+  /** ID of the thread root (self_thread.id_str from syndication, or
+   *  the oldest ancestor's id). Used for cache-by-root + graph building. */
+  threadRootId?: string;
   lang?: string;
   source?: string;
 };
