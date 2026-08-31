@@ -49,17 +49,18 @@ export const MinimalistPostCard = forwardRef<HTMLDivElement, MinimalistProps>(
     const paddingMultiplier = appearance.padding / 100;
     const tokens = scaleTokens(baseTokens, textSizeMultiplier, paddingMultiplier);
 
-    // Resolve content
-    const c = post
+    // Resolve content — use state.post as fallback when `post` prop is not passed
+    const sourcePost = post ?? state.post;
+    const c = sourcePost
       ? {
-          text: post.text,
-          displayName: post.author.name,
-          username: post.author.username,
-          avatarUrl: post.author.avatarUrl,
-          verified: post.author.verified ?? false,
-          verifiedVariant: post.author.verifiedVariant,
-          createdAt: post.createdAt,
-          media: post.media || [],
+          text: sourcePost.text,
+          displayName: sourcePost.author.name,
+          username: sourcePost.author.username,
+          avatarUrl: sourcePost.author.avatarUrl,
+          verified: sourcePost.verified ?? false,
+          verifiedVariant: sourcePost.author.verifiedVariant,
+          createdAt: sourcePost.createdAt,
+          media: sourcePost.media || [],
         }
       : {
           text: state.content.text,
