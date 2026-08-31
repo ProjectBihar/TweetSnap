@@ -82,6 +82,7 @@ export default function Home() {
         await exportPdf(cardEl, state);
         toast.success("Print dialog opened — choose 'Save as PDF'");
       } else {
+        toast.info("Capturing video — this may take a minute...", { duration: 5000 });
         const { blob, ext } = await exportMp4(cardEl, state, (f, total) => {
           setExportProgress(Math.round((f / total) * 100));
         });

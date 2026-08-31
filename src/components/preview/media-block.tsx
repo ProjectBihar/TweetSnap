@@ -155,40 +155,49 @@ function MediaBlockBase({ media, theme, scale = 1, borderRadius = 16 }: Props) {
               justifyContent: "center",
             }}
           >
-            <img
-              src={m.url}
-              alt={m.alt || "post media"}
-              crossOrigin="anonymous"
-              loading="lazy"
-              onError={() => setErrored((p) => ({ ...p, [m.url + idx]: true }))}
-              style={imgStyle}
-            />
-            {isVideo && (
-              <div
+            {isVideo && m.type === "video" ? (
+              <video
+                src={m.url}
+                poster={m.posterUrl}
+                controls
+                crossOrigin="anonymous"
+                muted
+                loop
+                playsInline
                 style={{
-                  position: "absolute",
-                  inset: 0,
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  pointerEvents: "none",
+                  width: "100%",
+                  height: isSingle ? "auto" : "100%",
+                  maxHeight: isSingle ? Math.round(506 * scale) : undefined,
+                  objectFit: isSingle ? "contain" : "cover",
+                  display: "block",
                 }}
-              >
-                <div
-                  style={{
-                    width: 56,
-                    height: 56,
-                    borderRadius: 999,
-                    background: "rgba(0,0,0,0.65)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    color: "#fff",
-                  }}
-                >
-                  <Play size={22} fill="white" />
-                </div>
-              </div>
+              />
+            ) : isVideo && m.type === "gif" ? (
+              <video
+                src={m.url}
+                poster={m.posterUrl}
+                autoPlay
+                loop
+                muted
+                playsInline
+                crossOrigin="anonymous"
+                style={{
+                  width: "100%",
+                  height: isSingle ? "auto" : "100%",
+                  maxHeight: isSingle ? Math.round(506 * scale) : undefined,
+                  objectFit: isSingle ? "contain" : "cover",
+                  display: "block",
+                }}
+              />
+            ) : (
+              <img
+                src={m.url}
+                alt={m.alt || "post media"}
+                crossOrigin="anonymous"
+                loading="lazy"
+                onError={() => setErrored((p) => ({ ...p, [m.url + idx]: true }))}
+                style={imgStyle}
+              />
             )}
           </div>
         );
