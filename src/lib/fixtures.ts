@@ -18,10 +18,10 @@ import type { PostModel } from "@/models/post";
  */
 
 const baseAuthor = {
-  id: "fixture-author-sam",
-  name: "Sam Holloway",
-  username: "samholloway",
-  avatarUrl: undefined,
+  id: "fixture-author-projectbihar",
+  name: "Prōject Bihar",
+  username: "ProjectBihar",
+  avatarUrl: "https://pbs.twimg.com/profile_images/1912128333338304512/_QyFzQ9m_400x400.jpg",
   verified: true,
   verifiedVariant: "blue" as const,
 };
