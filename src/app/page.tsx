@@ -15,8 +15,7 @@ import { EditDetails } from "@/components/editor/edit-details";
 import { OutputRatio } from "@/components/editor/output-ratio";
 import { AppearanceControls } from "@/components/editor/appearance-controls";
 import { StyleControls } from "@/components/editor/style-controls";
-import { TextSizeControl } from "@/components/editor/text-size-control";
-import { PaddingControl } from "@/components/editor/padding-control";
+import { SizingSpacingControls } from "@/components/editor/sizing-spacing-controls";
 import { ThreadControls } from "@/components/editor/thread-controls";
 import { FormatTabs } from "@/components/export/format-tabs";
 import { exportPng } from "@/lib/rendering/to-png";
@@ -233,11 +232,10 @@ export default function Home() {
             </div>
 
             <OutputRatio />
-            <AppearanceControls />
             <StyleControls />
+            <AppearanceControls />
+            <SizingSpacingControls />
             <ThreadControls />
-            <TextSizeControl />
-            <PaddingControl />
 
             {/* Edit details — placed last so it's collapsed by default */}
             <details className="border rounded-lg">

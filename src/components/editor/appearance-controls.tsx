@@ -1,10 +1,8 @@
 "use client";
 
 import { Label } from "@/components/ui/label";
-import { Slider } from "@/components/ui/slider";
 import { Sun, Moon, Ban } from "lucide-react";
 import { useEditorStore } from "@/store/editor-store";
-import { CORNER_RADIUS_RANGE } from "@/config/themes";
 import { BrandingMode } from "@/models/editor";
 import { TwitterBirdLogo, XLogo } from "@/components/preview/verified-badge";
 import { cn } from "@/lib/utils";
@@ -109,7 +107,6 @@ function BrandingSelector() {
 export function AppearanceControls() {
   const appearance = useEditorStore((s) => s.state.appearance);
   const setTheme = useEditorStore((s) => s.setTheme);
-  const setCurve = useEditorStore((s) => s.setCurve);
 
   const isDark = appearance.theme === "dark";
 
@@ -165,23 +162,6 @@ export function AppearanceControls() {
       <div className="space-y-1.5">
         <Label className="text-xs text-muted-foreground">Branding</Label>
         <BrandingSelector />
-      </div>
-
-      {/* Corner curve slider */}
-      <div className="space-y-1.5">
-        <div className="flex items-center justify-between">
-          <Label htmlFor="curve-slider" className="text-xs text-muted-foreground">Corner curve</Label>
-          <span className="text-xs font-mono tabular-nums text-foreground">{appearance.curve}px</span>
-        </div>
-        <Slider
-          id="curve-slider"
-          value={[appearance.curve]}
-          min={CORNER_RADIUS_RANGE.min}
-          max={CORNER_RADIUS_RANGE.max}
-          step={CORNER_RADIUS_RANGE.step}
-          onValueChange={(v) => setCurve(v[0] ?? 0)}
-          aria-label="Corner curve"
-        />
       </div>
     </section>
   );
