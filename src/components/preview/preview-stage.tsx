@@ -109,7 +109,11 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
   );
   const finalScale = (fitScale || 0.0001) * userZoom;
 
-  const tokens = THEME_TOKENS[state.appearance.theme];
+  // Stage background is ALWAYS light — the card theme only affects the
+  // tweet card itself, not the surrounding canvas/stage.
+  const lightTokens = THEME_TOKENS.light;
+  const stageBg = lightTokens.bg;
+  const canvasBg = lightTokens.cardBg;
 
   const toggleFullscreen = () => {
     if (!stageRef.current) return;
@@ -130,7 +134,7 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
         position: "relative",
         width: "100%",
         height: "100%",
-        background: tokens.bg,
+        background: stageBg,
         overflow: "hidden", // NEVER scroll the page — always fit.
         display: "flex",
         alignItems: "center",
@@ -168,7 +172,7 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
           left: "50%",
           marginLeft: -(cardW / 2),
           marginTop: -(cardH / 2),
-          background: tokens.cardBg,
+          background: canvasBg,
           overflow: "hidden",
           // Apply corner curve to the canvas wrapper (not just the inner card).
           // Portrait: no radius (card fills canvas). Landscape: use appearance.curve.
@@ -215,11 +219,11 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
           style={{
             background: state.appearance.theme === "dark" ? "rgba(255,255,255,0.06)" : "rgba(255,255,255,0.85)",
             backdropFilter: "blur(8px)",
-            border: `1px solid ${tokens.cardBorder}`,
+            border: `1px solid ${lightTokens.cardBorder}`,
             borderRadius: 999,
             padding: "4px 10px",
             fontSize: 12,
-            color: tokens.textMuted,
+            color: lightTokens.textMuted,
             fontVariantNumeric: "tabular-nums",
             fontWeight: 500,
           }}
@@ -235,8 +239,8 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
             height: 32,
             borderRadius: 999,
             background: state.appearance.theme === "dark" ? "rgba(255,255,255,0.06)" : "rgba(255,255,255,0.85)",
-            border: `1px solid ${tokens.cardBorder}`,
-            color: tokens.text,
+            border: `1px solid ${lightTokens.cardBorder}`,
+            color: lightTokens.text,
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -256,7 +260,7 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
           transform: "translateX(-50%)",
           background: state.appearance.theme === "dark" ? "rgba(255,255,255,0.06)" : "rgba(255,255,255,0.85)",
           backdropFilter: "blur(8px)",
-          border: `1px solid ${tokens.cardBorder}`,
+          border: `1px solid ${lightTokens.cardBorder}`,
           borderRadius: 999,
           padding: "4px",
           display: "flex",
@@ -275,7 +279,7 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
             borderRadius: 999,
             border: "none",
             background: "transparent",
-            color: tokens.textMuted,
+            color: lightTokens.textMuted,
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -295,7 +299,7 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
             borderRadius: 999,
             border: "none",
             background: "transparent",
-            color: tokens.textMuted,
+            color: lightTokens.textMuted,
             fontSize: 12,
             fontWeight: 500,
             fontVariantNumeric: "tabular-nums",
@@ -314,7 +318,7 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
             borderRadius: 999,
             border: "none",
             background: "transparent",
-            color: tokens.textMuted,
+            color: lightTokens.textMuted,
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
