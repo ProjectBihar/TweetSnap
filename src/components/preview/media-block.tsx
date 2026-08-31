@@ -160,10 +160,10 @@ function MediaBlockBase({ media, theme, scale = 1, borderRadius = 16 }: Props) {
                 src={m.url}
                 poster={m.posterUrl}
                 controls
-                crossOrigin="anonymous"
                 muted
                 loop
                 playsInline
+                onError={() => setErrored((p) => ({ ...p, [m.url + idx]: true }))}
                 style={{
                   width: "100%",
                   height: isSingle ? "auto" : "100%",
@@ -180,7 +180,7 @@ function MediaBlockBase({ media, theme, scale = 1, borderRadius = 16 }: Props) {
                 loop
                 muted
                 playsInline
-                crossOrigin="anonymous"
+                onError={() => setErrored((p) => ({ ...p, [m.url + idx]: true }))}
                 style={{
                   width: "100%",
                   height: isSingle ? "auto" : "100%",

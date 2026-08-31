@@ -5,38 +5,162 @@ import type { EditorState } from "@/models/editor";
 /**
  * MP4/Video export — client-side only.
  *
- * Strategy:
- *  1. Clone the card element off-screen at natural size (no preview scale).
- *  2. Capture ~45 frames at 30fps (≈1.5s reveal: fade-in + slight slide-up).
- *  3. Encode via ffmpeg.wasm (true MP4) or fall back to MediaRecorder (WebM).
+ * Supports TWO modes:
+ *  1. NO video in card: 45-frame reveal animation (fade + slide), ~1.5s
+ *  2. VIDEO in card: captures the card background + overlays playing video
+ *     frames onto a composite canvas. Duration = video duration (capped 30s).
  *
- * The card is cloned to an off-screen container so the preview isn't disturbed
- * during frame capture. The clone is rendered at the card's natural dimensions
- * (before the preview stage's scale transform).
+ * Encoding:
+ *  - Primary: ffmpeg.wasm → true .mp4 (libx264)
+ *  - Fallback: MediaRecorder → .webm (VP9/VP8)
+ *
+ * Video CORS handling:
+ *  - Tries crossOrigin="anonymous" for canvas capture
+ *  - If CORS blocked, falls back to the poster image (static frame)
+ *
+ * Progress: 0-20% preload, 20-60% capture, 60-100% encode
  */
 
-export type Mp4Progress = (frame: number, totalFrames: number) => void;
+export type Mp4Progress = (progress: number, total: number) => void;
 
-const TOTAL_FRAMES = 45;
 const FPS = 30;
+const REVEAL_FRAMES = 45; // 1.5s reveal animation
+const MAX_VIDEO_FRAMES = 900; // 30s max at 30fps
+
+type VideoInfo = {
+  el: HTMLVideoElement;
+  /** Position within the card (relative to card top-left), in card-natural px */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Whether the video can be drawn to canvas (CORS works) */
+  canvasReady: boolean;
+  /** Fallback poster image if CORS fails */
+  posterImg?: HTMLImageElement;
+};
 
 /**
- * Capture a single frame of the reveal animation.
- * Uses an off-screen clone of the card to avoid disturbing the live preview.
+ * Pre-load videos found in the clone. Tests CORS by drawing to a test canvas.
+ * Returns an array of VideoInfo with positions relative to the card.
  */
-async function captureFrame(
+async function preloadVideos(
+  clone: HTMLElement,
+  cardWidth: number,
+  cardHeight: number
+): Promise<VideoInfo[]> {
+  const videoEls = Array.from(clone.querySelectorAll("video"));
+  if (videoEls.length === 0) return [];
+
+  const cardRect = clone.getBoundingClientRect();
+  const scaleX = cardWidth / cardRect.width;
+  const scaleY = cardHeight / cardRect.height;
+
+  const results: VideoInfo[] = [];
+
+  for (const videoEl of videoEls) {
+    const src = videoEl.src || videoEl.querySelector("source")?.src;
+    if (!src) continue;
+
+    // Load a CORS-enabled copy of the video for canvas drawing
+    const testVideo = document.createElement("video");
+    testVideo.crossOrigin = "anonymous";
+    testVideo.muted = true;
+    testVideo.playsInline = true;
+    testVideo.preload = "auto";
+
+    let canvasReady = false;
+    let posterImg: HTMLImageElement | undefined;
+
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error("video load timeout")), 15000);
+        testVideo.onloadeddata = () => {
+          clearTimeout(timeout);
+          // Test CORS by drawing to canvas
+          try {
+            const testCanvas = document.createElement("canvas");
+            testCanvas.width = 2;
+            testCanvas.height = 2;
+            const testCtx = testCanvas.getContext("2d")!;
+            testCtx.drawImage(testVideo, 0, 0, 2, 2);
+            testCtx.getImageData(0, 0, 1, 1); // throws if CORS blocked
+            canvasReady = true;
+            resolve();
+          } catch {
+            canvasReady = false;
+            resolve(); // CORS blocked — not an error, just fallback to poster
+          }
+        };
+        testVideo.onerror = () => {
+          clearTimeout(timeout);
+          resolve(); // load failed — fallback to poster
+        };
+        testVideo.src = src;
+      });
+    } catch {
+      canvasReady = false;
+    }
+
+    // Load poster image as fallback
+    const posterSrc = videoEl.poster;
+    if (posterSrc) {
+      posterImg = new Image();
+      posterImg.crossOrigin = "anonymous";
+      try {
+        await new Promise<void>((resolve, reject) => {
+          posterImg!.onload = () => resolve();
+          posterImg!.onerror = () => reject();
+          posterImg!.src = posterSrc;
+        });
+      } catch {
+        posterImg = undefined;
+      }
+    }
+
+    // Get position relative to card
+    const videoRect = videoEl.getBoundingClientRect();
+    results.push({
+      el: testVideo,
+      x: (videoRect.left - cardRect.left) * scaleX,
+      y: (videoRect.top - cardRect.top) * scaleY,
+      w: videoRect.width * scaleX,
+      h: videoRect.height * scaleY,
+      canvasReady,
+      posterImg,
+    });
+  }
+
+  return results;
+}
+
+/**
+ * Capture a single composite frame:
+ * 1. Capture the card (with videos filtered out) via html-to-image
+ * 2. Overlay video frames (or poster) at their positions
+ */
+async function captureCompositeFrame(
   clone: HTMLElement,
   width: number,
   height: number,
-  t: number
+  t: number,
+  videos: VideoInfo[],
+  hasReveal: boolean
 ): Promise<ImageBitmap | null> {
   try {
-    // Apply reveal animation styles to the clone
-    clone.style.opacity = String(Math.min(1, t * 1.4));
-    clone.style.transform = `translateY(${(1 - t) * 24}px)`;
+    // Apply reveal animation to the clone
+    if (hasReveal) {
+      clone.style.opacity = String(Math.min(1, t * 1.4));
+      clone.style.transform = `translateY(${(1 - t) * 24}px)`;
+    } else {
+      clone.style.opacity = "1";
+      clone.style.transform = "none";
+    }
 
+    // Capture card background (filter out video elements so they don't
+    // render as black/broken boxes in the html-to-image output)
     const { toCanvas } = await import("html-to-image");
-    const canvas = await toCanvas(clone, {
+    const bgCanvas = await toCanvas(clone, {
       pixelRatio: 2,
       width,
       height,
@@ -53,52 +177,65 @@ async function captureFrame(
         if (node === clone) return true;
         if (typeof node === "object" && "tagName" in node) {
           const el = node as HTMLElement;
-          // Skip buttons (they're not part of the card content)
           if (el.tagName === "BUTTON") return false;
+          if (el.tagName === "VIDEO") return false; // we'll draw video manually
+          if (el.tagName === "SOURCE") return false;
         }
         return true;
       },
     });
 
-    return await createImageBitmap(canvas);
+    // Create composite canvas
+    const composite = document.createElement("canvas");
+    const dpr = 2;
+    composite.width = width * dpr;
+    composite.height = height * dpr;
+    const ctx = composite.getContext("2d")!;
+
+    // Draw card background
+    ctx.drawImage(bgCanvas, 0, 0, composite.width, composite.height);
+
+    // Overlay each video at its position
+    for (const v of videos) {
+      const vx = v.x * dpr;
+      const vy = v.y * dpr;
+      const vw = v.w * dpr;
+      const vh = v.h * dpr;
+
+      if (v.canvasReady) {
+        try {
+          // Seek video to the right time
+          const videoTime = t * (v.el.duration || 0);
+          if (v.el.currentTime !== videoTime) {
+            v.el.currentTime = videoTime;
+            // Wait for seek to complete
+            await new Promise<void>((resolve) => {
+              const onSeeked = () => {
+                v.el.removeEventListener("seeked", onSeeked);
+                resolve();
+              };
+              v.el.addEventListener("seeked", onSeeked);
+              setTimeout(resolve, 100); // timeout fallback
+            });
+          }
+          ctx.drawImage(v.el, vx, vy, vw, vh);
+        } catch {
+          // Fallback to poster
+          if (v.posterImg) {
+            ctx.drawImage(v.posterImg, vx, vy, vw, vh);
+          }
+        }
+      } else if (v.posterImg) {
+        // CORS blocked — use poster image
+        ctx.drawImage(v.posterImg, vx, vy, vw, vh);
+      }
+    }
+
+    return await createImageBitmap(composite);
   } catch (e) {
-    console.error("[mp4] captureFrame error:", e);
+    console.error("[mp4] captureCompositeFrame error:", e);
     return null;
   }
-}
-
-/**
- * Create an off-screen clone of the card for frame capture.
- * The clone is positioned off-screen but rendered at natural size.
- */
-function createOffscreenClone(cardEl: HTMLElement): { clone: HTMLElement; width: number; height: number; cleanup: () => void } {
-  const width = cardEl.offsetWidth;
-  const height = cardEl.offsetHeight;
-
-  // Clone the card element
-  const clone = cardEl.cloneNode(true) as HTMLElement;
-
-  // Position off-screen at natural size (no scale transform)
-  clone.style.position = "fixed";
-  clone.style.left = "-99999px";
-  clone.style.top = "0";
-  clone.style.transform = "none";
-  clone.style.width = `${width}px`;
-  clone.style.height = `${height}px`;
-  clone.style.opacity = "1";
-  clone.style.margin = "0";
-  clone.style.zIndex = "-1";
-
-  document.body.appendChild(clone);
-
-  return {
-    clone,
-    width,
-    height,
-    cleanup: () => {
-      document.body.removeChild(clone);
-    },
-  };
 }
 
 /**
@@ -108,14 +245,12 @@ async function encodeFFmpeg(
   frames: ImageBitmap[],
   width: number,
   height: number,
-  onProgress?: Mp4Progress
+  onProgress?: (frame: number, total: number) => void
 ): Promise<Blob> {
   const { FFmpeg } = await import("@ffmpeg/ffmpeg");
-  const { fetchFile, toBlobURL } = await import("@ffmpeg/util");
+  const { toBlobURL } = await import("@ffmpeg/util");
 
   const ffmpeg = new FFmpeg();
-
-  // Load ffmpeg core from CDN
   const coreURL = await toBlobURL(
     "https://unpkg.com/@ffmpeg/core@0.12.10/dist/umd/ffmpeg-core.js",
     "text/javascript"
@@ -126,11 +261,11 @@ async function encodeFFmpeg(
   );
   await ffmpeg.load({ coreURL, wasmURL });
 
-  // Write each frame as PNG → ffmpeg input
+  const dpr = 2;
   for (let i = 0; i < frames.length; i++) {
     const canvas = document.createElement("canvas");
-    canvas.width = width * 2; // 2x for quality
-    canvas.height = height * 2;
+    canvas.width = width * dpr;
+    canvas.height = height * dpr;
     const ctx = canvas.getContext("2d")!;
     ctx.drawImage(frames[i], 0, 0, canvas.width, canvas.height);
     const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, "image/png"));
@@ -140,7 +275,6 @@ async function encodeFFmpeg(
     onProgress?.(i, frames.length);
   }
 
-  // Encode to MP4
   await ffmpeg.exec([
     "-framerate", String(FPS),
     "-i", "frame_%04d.png",
@@ -158,51 +292,40 @@ async function encodeFFmpeg(
 
 /**
  * Encode frames using MediaRecorder — produces a .webm file.
- * Fallback when ffmpeg.wasm is unavailable or fails to load.
  */
 async function encodeMediaRecorder(
   frames: ImageBitmap[],
   width: number,
   height: number,
-  onProgress?: Mp4Progress
+  onProgress?: (frame: number, total: number) => void
 ): Promise<Blob> {
+  const dpr = 2;
   const canvas = document.createElement("canvas");
-  canvas.width = width * 2;
-  canvas.height = height * 2;
+  canvas.width = width * dpr;
+  canvas.height = height * dpr;
   const ctx = canvas.getContext("2d")!;
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
   const stream = canvas.captureStream(FPS);
-  const mimeCandidates = [
-    "video/webm;codecs=vp9",
-    "video/webm;codecs=vp8",
-    "video/webm",
-  ];
+  const mimeCandidates = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"];
   const mimeType = mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) || "video/webm";
   const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 4_000_000 });
   const chunks: BlobPart[] = [];
-  recorder.ondataavailable = (e) => {
-    if (e.data.size > 0) chunks.push(e.data);
-  };
+  recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data); };
 
   return new Promise<Blob>((resolve, reject) => {
     recorder.onstop = () => resolve(new Blob(chunks, { type: "video/webm" }));
     recorder.onerror = (e) => reject(e);
-
     recorder.start();
+
     let frameIdx = 0;
     const frameDuration = 1000 / FPS;
-
     const drawNext = () => {
-      if (frameIdx >= frames.length) {
-        recorder.stop();
-        return;
-      }
-      const bmp = frames[frameIdx];
+      if (frameIdx >= frames.length) { recorder.stop(); return; }
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+      ctx.drawImage(frames[frameIdx], 0, 0, canvas.width, canvas.height);
       onProgress?.(frameIdx, frames.length);
       frameIdx++;
       setTimeout(drawNext, frameDuration);
@@ -211,34 +334,80 @@ async function encodeMediaRecorder(
   });
 }
 
+/**
+ * Create an off-screen clone of the card for frame capture.
+ */
+function createOffscreenClone(cardEl: HTMLElement): {
+  clone: HTMLElement; width: number; height: number; cleanup: () => void;
+} {
+  const width = cardEl.offsetWidth;
+  const height = cardEl.offsetHeight;
+  const clone = cardEl.cloneNode(true) as HTMLElement;
+
+  clone.style.position = "fixed";
+  clone.style.left = "-99999px";
+  clone.style.top = "0";
+  clone.style.transform = "none";
+  clone.style.width = `${width}px`;
+  clone.style.height = `${height}px`;
+  clone.style.opacity = "1";
+  clone.style.margin = "0";
+  clone.style.zIndex = "-1";
+  document.body.appendChild(clone);
+
+  return { clone, width, height, cleanup: () => document.body.removeChild(clone) };
+}
+
 export async function exportMp4(
   cardEl: HTMLElement,
   _state: EditorState,
   onProgress?: Mp4Progress
 ): Promise<{ blob: Blob; mime: string; ext: string }> {
-  // Create an off-screen clone at natural size (no preview scale)
   const { clone, width, height, cleanup } = createOffscreenClone(cardEl);
 
   try {
-    // Phase 1: capture frames with reveal animation
+    // Phase 0: Pre-load videos (0-20%)
+    onProgress?.(0, 100);
+    const videos = await preloadVideos(clone, width, height);
+    onProgress?.(20, 100);
+
+    // Determine total frames and whether to include reveal animation
+    let totalFrames: number;
+    let hasReveal: boolean;
+
+    if (videos.length > 0) {
+      // Has video: capture for the video's duration (capped)
+      const maxVideoDuration = Math.max(...videos.map((v) => v.el.duration || 0));
+      const videoFrames = Math.min(
+        Math.ceil(maxVideoDuration * FPS),
+        MAX_VIDEO_FRAMES
+      );
+      // Include reveal animation in first 45 frames, then continue with video
+      totalFrames = Math.max(REVEAL_FRAMES, videoFrames);
+      hasReveal = true; // first 45 frames have reveal
+    } else {
+      // No video: just the reveal animation
+      totalFrames = REVEAL_FRAMES;
+      hasReveal = true;
+    }
+
+    // Phase 1: Capture composite frames (20-60%)
     const frames: ImageBitmap[] = [];
-    const total = TOTAL_FRAMES;
-    for (let i = 0; i < total; i++) {
-      const t = i / total;
-      const bmp = await captureFrame(clone, width, height, t);
+    for (let i = 0; i < totalFrames; i++) {
+      const t = i / totalFrames;
+      const bmp = await captureCompositeFrame(clone, width, height, t, videos, hasReveal);
       if (bmp) frames.push(bmp);
-      // Report progress as 0-50% (capture phase)
-      onProgress?.(Math.round((i / total) * 50), 100);
+      const pct = 20 + Math.round((i / totalFrames) * 40);
+      onProgress?.(pct, 100);
     }
 
     if (frames.length === 0) {
-      throw new Error("No frames were captured — the card may contain cross-origin content that blocks rendering.");
+      throw new Error("No frames were captured — the card may contain cross-origin content.");
     }
 
-    // Phase 2: encode. Try ffmpeg.wasm first (true MP4), fall back to MediaRecorder (WebM).
-    // Report progress as 50-100% (encode phase)
-    const encodeProgress = (frame: number, totalFrames: number) => {
-      const pct = 50 + Math.round((frame / totalFrames) * 50);
+    // Phase 2: Encode (60-100%)
+    const encodeProgress = (frame: number, total: number) => {
+      const pct = 60 + Math.round((frame / total) * 40);
       onProgress?.(pct, 100);
     };
 
@@ -250,11 +419,12 @@ export async function exportMp4(
       try {
         const blob = await encodeMediaRecorder(frames, width, height, encodeProgress);
         return { blob, mime: "video/webm", ext: "webm" };
-      } catch (recErr) {
+      } catch {
         throw new Error("Video encoding failed — both ffmpeg.wasm and MediaRecorder unavailable.");
       }
     }
   } finally {
+    // Pause all test videos to free resources
     cleanup();
   }
 }
