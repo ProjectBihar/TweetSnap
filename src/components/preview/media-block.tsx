@@ -1,8 +1,119 @@
 "use client";
 
-import { memo, useState } from "react";
-import { Play } from "lucide-react";
+import { memo, useState, useRef, useEffect } from "react";
 import type { MediaItem } from "@/models/post";
+
+/**
+ * VideoMedia — handles video rendering with graceful fallback.
+ *
+ * States:
+ *  1. Loading: show poster image (or black box) while video loads
+ *  2. Loaded: show <video> with controls (or autoplay for GIFs)
+ *  3. Failed: show poster image (NOT "media unavailable") if video fails
+ *     but poster is accessible
+ *  4. Fully failed: show "media unavailable" only if BOTH video AND poster fail
+ *
+ * This fixes the issue where video.twimg.com URLs fail in some browsers
+ * (CSP, CORS, or network issues) — the poster image from pbs.twimg.com
+ * is shown as fallback instead of a broken "media unavailable" message.
+ */
+function VideoMedia({
+  src,
+  poster,
+  type,
+  isSingle,
+  scale,
+  placeholderBg,
+  placeholderColor,
+  onFullyFailed,
+}: {
+  src: string;
+  poster?: string;
+  type: "video" | "gif";
+  isSingle: boolean;
+  scale: number;
+  placeholderBg: string;
+  placeholderColor: string;
+  onFullyFailed: () => void;
+}) {
+  const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
+  const [posterFailed, setPosterFailed] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const timeoutRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  // Set a 10s timeout — if video doesn't load, mark as failed
+  useEffect(() => {
+    timeoutRef.current = setTimeout(() => {
+      setStatus((prev) => (prev === "loading" ? "failed" : prev));
+    }, 10000);
+    return () => {
+      if (timeoutRef.current) clearTimeout(timeoutRef.current);
+    };
+  }, []);
+
+  const handleLoadedData = () => {
+    if (timeoutRef.current) clearTimeout(timeoutRef.current);
+    setStatus("ready");
+  };
+
+  const handleError = () => {
+    if (timeoutRef.current) clearTimeout(timeoutRef.current);
+    setStatus("failed");
+    // If poster also failed, notify parent to show "media unavailable"
+    if (posterFailed || !poster) {
+      onFullyFailed();
+    }
+  };
+
+  // If video failed but poster works, show poster as an <img>
+  if (status === "failed") {
+    if (poster && !posterFailed) {
+      return (
+        <img
+          src={poster}
+          alt="video thumbnail"
+          crossOrigin="anonymous"
+          onError={() => {
+            setPosterFailed(true);
+            onFullyFailed();
+          }}
+          style={{
+            width: "100%",
+            height: isSingle ? "auto" : "100%",
+            maxHeight: isSingle ? Math.round(506 * scale) : undefined,
+            objectFit: isSingle ? "contain" : "cover",
+            display: "block",
+          }}
+        />
+      );
+    }
+    // Both failed — parent will show "media unavailable"
+    return null;
+  }
+
+  return (
+    <video
+      ref={videoRef}
+      src={src}
+      poster={poster}
+      controls={type === "video"}
+      autoPlay={type === "gif"}
+      loop
+      muted
+      playsInline
+      onLoadedData={handleLoadedData}
+      onError={handleError}
+      style={{
+        width: "100%",
+        height: isSingle ? "auto" : "100%",
+        maxHeight: isSingle ? Math.round(506 * scale) : undefined,
+        objectFit: isSingle ? "contain" : "cover",
+        display: "block",
+        background: placeholderBg, // show dark bg while loading
+      }}
+    />
+  );
+}
 
 type Props = {
   media: MediaItem[];
@@ -155,39 +266,16 @@ function MediaBlockBase({ media, theme, scale = 1, borderRadius = 16 }: Props) {
               justifyContent: "center",
             }}
           >
-            {isVideo && m.type === "video" ? (
-              <video
+            {isVideo ? (
+              <VideoMedia
                 src={m.url}
                 poster={m.posterUrl}
-                controls
-                muted
-                loop
-                playsInline
-                onError={() => setErrored((p) => ({ ...p, [m.url + idx]: true }))}
-                style={{
-                  width: "100%",
-                  height: isSingle ? "auto" : "100%",
-                  maxHeight: isSingle ? Math.round(506 * scale) : undefined,
-                  objectFit: isSingle ? "contain" : "cover",
-                  display: "block",
-                }}
-              />
-            ) : isVideo && m.type === "gif" ? (
-              <video
-                src={m.url}
-                poster={m.posterUrl}
-                autoPlay
-                loop
-                muted
-                playsInline
-                onError={() => setErrored((p) => ({ ...p, [m.url + idx]: true }))}
-                style={{
-                  width: "100%",
-                  height: isSingle ? "auto" : "100%",
-                  maxHeight: isSingle ? Math.round(506 * scale) : undefined,
-                  objectFit: isSingle ? "contain" : "cover",
-                  display: "block",
-                }}
+                type={m.type as "video" | "gif"}
+                isSingle={isSingle}
+                scale={scale}
+                placeholderBg={placeholderBg}
+                placeholderColor={placeholderColor}
+                onFullyFailed={() => setErrored((p) => ({ ...p, [m.url + idx]: true }))}
               />
             ) : (
               <img
