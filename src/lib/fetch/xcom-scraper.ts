@@ -195,6 +195,14 @@ async function fetchXComHtml(username: string, id: string): Promise<string | nul
     return null;
   }
   const url = `https://x.com/${username}/status/${id}`;
+
+  // Hard timeout: x.com status pages can be 500KB+ for long threads.
+  // Abort after 5 seconds to prevent one slow response from blowing the
+  // entire serverless budget.
+  const SCRAPE_TIMEOUT_MS = 5000;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), SCRAPE_TIMEOUT_MS);
+
   try {
     const res = await fetch(url, {
       headers: {
@@ -203,14 +211,21 @@ async function fetchXComHtml(username: string, id: string): Promise<string | nul
         "Accept-Language": "en-US,en;q=0.9",
       },
       redirect: "follow",
+      signal: controller.signal,
     });
+    clearTimeout(timeoutId);
     if (!res.ok) {
       console.warn(`[x.com scraper] HTTP ${res.status} for ${url}`);
       return null;
     }
     return await res.text();
   } catch (e: any) {
-    console.warn(`[x.com scraper] error: ${e.message}`);
+    clearTimeout(timeoutId);
+    if (e.name === "AbortError") {
+      console.warn(`[x.com scraper] timeout after ${SCRAPE_TIMEOUT_MS}ms for ${url}`);
+    } else {
+      console.warn(`[x.com scraper] error: ${e.message}`);
+    }
     return null;
   }
 }
