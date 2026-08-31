@@ -7,6 +7,7 @@ import { resolveRatio } from "@/config/ratios";
 import { THEME_TOKENS } from "@/config/themes";
 import { PostCard, ThreadCard } from "./post-card";
 import { MinimalistPostCard } from "./minimalist-post-card";
+import { AnimatedDotGrid } from "./animated-dot-grid";
 import { computeBestFit } from "@/lib/rendering/best-fit";
 
 type Props = {
@@ -141,17 +142,8 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
         justifyContent: "center",
       }}
     >
-      {/* Dot grid background */}
-      <div
-        aria-hidden
-        style={{
-          position: "absolute",
-          inset: 0,
-          backgroundImage: `radial-gradient(${state.appearance.theme === "dark" ? "rgba(255,255,255,0.04)" : "rgba(0,0,0,0.06)"} 1px, transparent 1px)`,
-          backgroundSize: "24px 24px",
-          pointerEvents: "none",
-        }}
-      />
+      {/* Animated dot grid background — canvas-based, dots drift synchronously */}
+      <AnimatedDotGrid color="#C4BCB0" />
 
       {/* Card — IS the canvas. Scaled to fit the stage.
           data-tweetsnap-card is on this element so export captures the card

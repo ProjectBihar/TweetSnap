@@ -147,7 +147,7 @@ export default function Home() {
         : "Download video";
 
   return (
-    <div className="h-screen flex flex-col bg-[#F3F4F6] overflow-hidden">
+    <div className="h-screen flex flex-col bg-[#EAE6E0] overflow-hidden">
       {/* Header — fixed top */}
       <header className="h-14 border-b border-border bg-white flex-shrink-0 flex items-center justify-between px-4 sm:px-6">
         {/* Left: brand */}
@@ -200,7 +200,7 @@ export default function Home() {
       {/* Main — two-column, no page scroll */}
       <main className="flex-1 grid grid-cols-1 lg:grid-cols-[1fr_380px] overflow-hidden">
         {/* Preview area */}
-        <section className="relative bg-[#F3F4F6] overflow-hidden">
+        <section className="relative bg-[#EAE6E0] overflow-hidden">
           <PreviewStage state={state} />
         </section>
 

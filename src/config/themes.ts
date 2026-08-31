@@ -19,7 +19,7 @@ export type ThemeTokens = {
 
 export const THEME_TOKENS: Record<ThemeMode, ThemeTokens> = {
   light: {
-    bg: "#F3F4F6", // page background (matches reference dot grid)
+    bg: "#EAE6E0", // warm beige stage background (matches competitor)
     cardBg: "#FFFFFF",
     cardBorder: "#EFF3F4",
     text: "#0F1419",
@@ -27,7 +27,7 @@ export const THEME_TOKENS: Record<ThemeMode, ThemeTokens> = {
     accent: "#1D9BF0",
   },
   dark: {
-    bg: "#0B0B0C",
+    bg: "#EAE6E0", // canvas always stays light/warm (card theme only affects the card)
     cardBg: "#15161A",
     cardBorder: "#2F3336",
     text: "#F5F5F5",
