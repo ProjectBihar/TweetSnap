@@ -18,10 +18,10 @@ import type { PostModel } from "@/models/post";
  */
 
 const baseAuthor = {
-  id: "fixture-author-projectbihar",
-  name: "Prōject Bihar",
-  username: "ProjectBihar",
-  avatarUrl: "https://pbs.twimg.com/profile_images/2035803742931734528/x31jtRS3_400x400.jpg",
+  id: "fixture-author-tweetsnap",
+  name: "Tweet Snap",
+  username: "TweetSnap",
+  avatarUrl: "/tweetsnap-logo.svg",
   verified: true,
   verifiedVariant: "blue" as const,
 };
