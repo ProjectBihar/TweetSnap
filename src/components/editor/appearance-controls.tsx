@@ -96,7 +96,6 @@ function BrandingSelector() {
             )}
           >
             {option.icon}
-            <span>{option.label}</span>
           </button>
         );
       })}
