@@ -1,115 +1,190 @@
 "use client";
 
 import type { EditorState } from "@/models/editor";
+import {
+  collectFontFaceCss,
+  measureCard,
+  prepareUnscaledClone,
+  waitForExportMedia,
+} from "@/lib/rendering/clone-card";
+
+/** Chrome/print engines struggle with extremely tall custom pages. */
+const MAX_PAGE_MM = 2000;
+const PRINT_FALLBACK_MS = 120_000;
+
+const pxToMm = (px: number) => (px * 25.4) / 96;
+
+function pdfDocumentTitle(state: EditorState): string {
+  const handle = (state.content.username || state.post?.author.username || "tweet").replace(
+    /[^a-zA-Z0-9_-]+/g,
+    "-"
+  );
+  const id = (state.post?.id || String(Date.now())).replace(/[^a-zA-Z0-9_-]+/g, "-");
+  return `tweetsnap-${handle}-${id}`.slice(0, 120);
+}
+
+function splitThreadPages(fullClone: HTMLElement, heightPx: number): HTMLElement[] {
+  const items = Array.from(fullClone.querySelectorAll<HTMLElement>("[data-tweetsnap-thread-item]"));
+  if (pxToMm(heightPx) <= MAX_PAGE_MM || items.length <= 1) {
+    return [fullClone];
+  }
+
+  return items.map((_, i) => {
+    const page = fullClone.cloneNode(true) as HTMLElement;
+    Array.from(page.querySelectorAll("[data-tweetsnap-thread-item]")).forEach((el, j) => {
+      if (j !== i) el.remove();
+    });
+    page.querySelectorAll("[data-tweetsnap-thread-connector]").forEach((el) => el.remove());
+    const remaining = page.querySelector<HTMLElement>("[data-tweetsnap-thread-item]");
+    if (remaining) remaining.style.paddingBottom = "0";
+    return page;
+  });
+}
 
 /**
- * PDF export — uses the browser's native print pipeline via window.print().
- *
- * Strategy:
- * 1. Mount a hidden iframe with a print stylesheet that sets @page size to
- *    the chosen ratio, with margin: 0.
- * 2. Copy the PostCard DOM into the iframe body.
- * 3. Call iframe.contentWindow.print() — the browser shows its native "Save
- *    as PDF" dialog, and the resulting PDF is vector, with selectable text.
- *
- * This produces a vector PDF using the browser's own rendering engine —
- * matching what a server-side headless renderer would give, with zero server
- * involvement and zero cost.
+ * Vector PDF via the browser print pipeline (no server renderer).
+ * Prints an unscaled card clone in an off-screen iframe sized to the content.
  */
+export async function exportPdf(cardEl: HTMLElement, state: EditorState): Promise<void> {
+  const title = pdfDocumentTitle(state);
+  const fontCss = collectFontFaceCss();
+  const bgGuess = getComputedStyle(cardEl).backgroundColor || "#ffffff";
 
-export async function exportPdf(cardEl: HTMLElement, _state: EditorState): Promise<void> {
-  // CSS uses mm — we treat the ratio as pixels-at-96dpi, so convert: 1px = 0.264583mm
-  const pxToMm = (px: number) => (px * 25.4) / 96;
-  // Use the canvas wrapper's actual dimensions (which may have grown for
-  // landscape ratios, or be fixed for portrait ratios).
-  const canvasW = cardEl.offsetWidth;
-  const canvasH = cardEl.offsetHeight;
-  const wMm = pxToMm(canvasW);
-  const hMm = pxToMm(canvasH);
-
-  return new Promise<void>((resolve, reject) => {
-    try {
-      const iframe = document.createElement("iframe");
-      iframe.style.position = "fixed";
-      iframe.style.right = "0";
-      iframe.style.bottom = "0";
-      iframe.style.width = "0";
-      iframe.style.height = "0";
-      iframe.style.border = "0";
-      iframe.setAttribute("aria-hidden", "true");
-      iframe.onload = () => {
-        try {
-          const doc = iframe.contentWindow?.document;
-          if (!doc) {
-            reject(new Error("Couldn't open print iframe"));
-            return;
-          }
-          const cardClone = cardEl.cloneNode(true) as HTMLElement;
-          cardClone.style.width = `${canvasW}px`;
-          cardClone.style.height = `${canvasH}px`;
-          cardClone.style.transform = "none";
-          cardClone.style.boxShadow = "none";
-          // Preserve the card's borderRadius (don't override to "0").
-          // The card's borderRadius comes from appearance.curve (user-controlled).
-
-          doc.open();
-          doc.write(`
-            <!doctype html>
-            <html>
-              <head>
-                <meta charset="utf-8" />
-                <title>TweetSnap Export</title>
-                <style>
-                  @page {
-                    size: ${wMm}mm ${hMm}mm;
-                    margin: 0;
-                  }
-                  html, body {
-                    margin: 0;
-                    padding: 0;
-                    background: #ffffff;
-                    -webkit-print-color-adjust: exact;
-                    print-color-adjust: exact;
-                  }
-                  body {
-                    width: ${canvasW}px;
-                    height: ${canvasH}px;
-                  }
-                </style>
-              </head>
-              <body></body>
-            </html>
-          `);
-          doc.close();
-          doc.body.appendChild(cardClone);
-
-          // Defer print slightly so layout settles.
-          setTimeout(() => {
-            try {
-              iframe.contentWindow?.focus();
-              iframe.contentWindow?.print();
-              // Clean up after print dialog dismisses (best-effort).
-              setTimeout(() => {
-                iframe.remove();
-                resolve();
-              }, 500);
-            } catch (e) {
-              iframe.remove();
-              reject(e);
-            }
-          }, 250);
-        } catch (e) {
-          iframe.remove();
-          reject(e);
-        }
-      };
-      iframe.onerror = () => {
-        iframe.remove();
-        reject(new Error("Print iframe failed to load"));
-      };
-      document.body.appendChild(iframe);
-    } catch (e) {
-      reject(e);
-    }
+  const iframe = document.createElement("iframe");
+  iframe.setAttribute("aria-hidden", "true");
+  Object.assign(iframe.style, {
+    position: "fixed",
+    left: "-10000px",
+    top: "0",
+    width: `${Math.max(cardEl.offsetWidth, 320)}px`,
+    height: "800px",
+    border: "0",
+    opacity: "1",
+    pointerEvents: "none",
   });
+  document.body.appendChild(iframe);
+
+  const win = iframe.contentWindow;
+  const doc = iframe.contentDocument;
+  if (!win || !doc) {
+    iframe.remove();
+    throw new Error("Couldn't open print iframe");
+  }
+
+  doc.open();
+  doc.write(`<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>${title}</title>
+    <style>
+      ${fontCss}
+      * {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      html, body {
+        margin: 0;
+        padding: 0;
+        background: ${bgGuess};
+      }
+      button { display: none !important; }
+      .print-page {
+        page-break-after: always;
+        break-after: page;
+      }
+      .print-page:last-child {
+        page-break-after: auto;
+        break-after: auto;
+      }
+    </style>
+  </head>
+  <body></body>
+</html>`);
+  doc.close();
+
+  try {
+    const clone = prepareUnscaledClone(cardEl);
+    doc.body.appendChild(clone);
+    await waitForExportMedia(doc.body, doc);
+
+    const firstMeasure = measureCard(clone);
+    const pages = splitThreadPages(clone, firstMeasure.height);
+
+    doc.body.replaceChildren();
+    for (const page of pages) {
+      if (pages.length > 1) page.classList.add("print-page");
+      doc.body.appendChild(page);
+    }
+    await waitForExportMedia(doc.body, doc);
+
+    let pageW = 1;
+    let pageH = 1;
+    let bg = firstMeasure.backgroundColor;
+    for (const page of Array.from(doc.body.children) as HTMLElement[]) {
+      const m = measureCard(page);
+      pageW = Math.max(pageW, m.width);
+      pageH = Math.max(pageH, m.height);
+      bg = m.backgroundColor || bg;
+    }
+
+    const wMm = pxToMm(pageW);
+    const hMm = Math.min(MAX_PAGE_MM, pxToMm(pageH));
+
+    const pageStyle = doc.createElement("style");
+    pageStyle.textContent = `
+      @page {
+        size: ${wMm}mm ${hMm}mm;
+        margin: 0;
+      }
+      html, body {
+        background: ${bg};
+        width: ${pageW}px;
+      }
+    `;
+    doc.head.appendChild(pageStyle);
+
+    iframe.style.width = `${pageW}px`;
+    iframe.style.height = `${Math.min(pageH, 4000)}px`;
+
+    await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        win.removeEventListener("afterprint", finish);
+        try {
+          mql.removeEventListener("change", onPrintChange);
+        } catch {
+          /* older Safari */
+        }
+        iframe.remove();
+        resolve();
+      };
+      const onPrintChange = (e: MediaQueryListEvent) => {
+        if (!e.matches) finish();
+      };
+      const mql = win.matchMedia("print");
+      win.addEventListener("afterprint", finish);
+      try {
+        mql.addEventListener("change", onPrintChange);
+      } catch {
+        /* ignore */
+      }
+      window.setTimeout(finish, PRINT_FALLBACK_MS);
+      try {
+        win.focus();
+        win.print();
+      } catch (e) {
+        settled = true;
+        iframe.remove();
+        reject(e);
+      }
+    });
+  } catch (e) {
+    iframe.remove();
+    throw e;
+  }
 }

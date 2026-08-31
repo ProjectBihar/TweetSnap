@@ -354,8 +354,7 @@ async function encodeMediaRecorder(
 function createOffscreenClone(cardEl: HTMLElement): {
   clone: HTMLElement; width: number; height: number; cleanup: () => void;
 } {
-  const width = cardEl.offsetWidth;
-  const height = cardEl.offsetHeight;
+  const width = Math.max(1, Math.round(cardEl.offsetWidth));
   const clone = cardEl.cloneNode(true) as HTMLElement;
 
   clone.style.position = "fixed";
@@ -363,11 +362,14 @@ function createOffscreenClone(cardEl: HTMLElement): {
   clone.style.top = "0";
   clone.style.transform = "none";
   clone.style.width = `${width}px`;
-  clone.style.height = `${height}px`;
+  clone.style.height = "auto";
+  clone.style.overflow = "visible";
   clone.style.opacity = "1";
   clone.style.margin = "0";
   clone.style.zIndex = "-1";
   document.body.appendChild(clone);
+  const height = Math.max(1, Math.ceil(clone.scrollHeight || clone.offsetHeight));
+  clone.style.height = `${height}px`;
 
   return { clone, width, height, cleanup: () => document.body.removeChild(clone) };
 }

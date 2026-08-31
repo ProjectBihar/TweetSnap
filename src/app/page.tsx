@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef } from "react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
-import { Download, Copy, Sparkles, RotateCcw } from "lucide-react";
+import { Download, Sparkles, RotateCcw } from "lucide-react";
 import { useEditorStore } from "@/store/editor-store";
 import { FIXTURE_POST, ALL_FIXTURES } from "@/lib/fixtures";
 import { resolveRatio } from "@/config/ratios";
@@ -91,7 +91,7 @@ export default function Home() {
         toast.success("PNG downloaded");
       } else if (state.output.format === "pdf") {
         await exportPdf(cardEl, state);
-        toast.success("Print dialog opened — choose 'Save as PDF'");
+        toast.success("Choose Save as PDF — turn off Headers and footers");
       } else {
         toast.info("Capturing video — this may take a minute...", { duration: 5000 });
         const { blob, ext } = await exportMp4(cardEl, state, (f, total) => {
@@ -155,7 +155,7 @@ export default function Home() {
   // Format-aware button label, matching the reference app.
   const downloadLabel =
     state.output.format === "png" ? "Download image"
-      : state.output.format === "pdf" ? "Download PDF"
+      : state.output.format === "pdf" ? "Save as PDF…"
         : "Download video";
 
   return (
@@ -203,14 +203,11 @@ export default function Home() {
               </>
             )}
           </Button>
-          <Button variant="outline" size="icon" className="h-9 w-9" disabled aria-label="Copy image">
-            <Copy size={14} />
-          </Button>
         </div>
       </header>
 
       {/* Main — two-column, no page scroll */}
-      <main className="flex-1 grid grid-cols-1 lg:grid-cols-[1fr_380px] overflow-hidden">
+      <main className="flex-1 grid grid-cols-1 lg:grid-cols-[1fr_340px] overflow-hidden">
         {/* Preview area */}
         <section className="relative bg-[#EAE6E0] overflow-hidden">
           <PreviewStage state={state} />
@@ -222,7 +219,7 @@ export default function Home() {
           className="bg-white border-l border-border overflow-y-auto"
           style={{ scrollbarWidth: "thin" }}
         >
-          <div className="p-5 space-y-5">
+          <div className="p-4 space-y-4">
             <SourceInput />
 
             {/* Best fit + Reset */}

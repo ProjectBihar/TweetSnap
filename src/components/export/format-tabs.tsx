@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 
 const FORMATS: { id: ExportFormat; label: string; icon: typeof ImageIcon; hint: string }[] = [
   { id: "png", label: "PNG", icon: ImageIcon, hint: "Raster image, 3x DPR" },
-  { id: "pdf", label: "PDF", icon: FileText, hint: "Vector, native print" },
+  { id: "pdf", label: "PDF", icon: FileText, hint: "Save as PDF — custom page size, turn off headers" },
   { id: "mp4", label: "MP4", icon: Video, hint: "1.5s reveal animation" },
 ];
 

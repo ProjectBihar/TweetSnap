@@ -132,27 +132,11 @@ type Props = {
 };
 
 /**
- * Media block — renders 1, 2, 3, or 4+ images with Twitter-style grid layouts.
+ * Media block — 1 / 2 / 3 / 4+ images.
  *
- * Layout rules (matching X.com):
- *
- *   SINGLE IMAGE (count === 1):
- *     - Full width, aspect ratio PRESERVED (no cropping)
- *     - Height is natural (determined by aspect ratio)
- *     - maxHeight caps very tall images at 506px (X.com's cap)
- *     - objectFit: "contain" ensures the ENTIRE image is always visible
- *     - This matches X.com's behavior — single images are NEVER cropped
- *
- *   MULTI-IMAGE GRIDS (count >= 2):
- *     - 2 images: side-by-side, square crop (each 1:1)
- *     - 3 images: one large + two small in a grid
- *     - 4+ images: 2×2 grid
- *     - Grid cells use objectFit: "cover" (X.com DOES crop grid images)
- *     - Fixed cellHeight ensures uniform grid cell sizes
- *
- * Videos and GIFs render with a play overlay.
- *
- * Image onError → graceful fallback to a placeholder so layout never breaks.
+ *   SINGLE: full width, aspect preserved, objectFit contain.
+ *   TWO: side-by-side with a gutter; contain (no crop) so both stay readable.
+ *   3 / 4+: X-style cover grid with fixed cell height.
  */
 function MediaBlockBase({ media, theme, scale = 1, borderRadius = 16 }: Props) {
   const [errored, setErrored] = useState<Record<string, boolean>>({});
@@ -160,34 +144,33 @@ function MediaBlockBase({ media, theme, scale = 1, borderRadius = 16 }: Props) {
   if (!media || media.length === 0) return null;
 
   const count = media.length;
-  const gap = 2;
+  const isSingle = count === 1;
+  const isTwoUp = count === 2;
+  const containMedia = isSingle || isTwoUp;
+  const gap = isTwoUp ? 8 : 2;
 
   const placeholderBg = theme === "dark" ? "#1F2026" : "#F1EEE5";
   const placeholderColor = theme === "dark" ? "#71767B" : "#536471";
 
-  // Compute the grid template based on count.
   let gridTemplateColumns: string;
   let gridTemplateRows: string;
   let cellSpans: Record<number, React.CSSProperties> = {};
   let cellHeight: string | number;
-  const isSingle = count === 1;
+  const maxContainH = Math.round(506 * scale);
 
   if (isSingle) {
-    // Single image: natural aspect ratio, no fixed height.
-    // The container uses "auto" height so the image's aspect ratio
-    // determines the rendered height. maxHeight caps very tall images.
     gridTemplateColumns = "1fr";
     gridTemplateRows = "auto";
     cellHeight = "auto";
-  } else if (count === 2) {
+  } else if (isTwoUp) {
     gridTemplateColumns = "1fr 1fr";
     gridTemplateRows = "auto";
-    cellHeight = Math.round(280 * scale);
+    cellHeight = "auto";
   } else if (count === 3) {
     gridTemplateColumns = "1fr 1fr";
     gridTemplateRows = "1fr 1fr";
     cellSpans = {
-      0: { gridColumn: "1", gridRow: "1 / span 2" }, // big left
+      0: { gridColumn: "1", gridRow: "1 / span 2" },
     };
     cellHeight = Math.round(280 * scale);
   } else {
@@ -204,6 +187,7 @@ function MediaBlockBase({ media, theme, scale = 1, borderRadius = 16 }: Props) {
         gridTemplateColumns,
         gridTemplateRows,
         gap,
+        alignItems: isTwoUp ? "start" : undefined,
         borderRadius,
         overflow: "hidden",
       }}
@@ -212,41 +196,42 @@ function MediaBlockBase({ media, theme, scale = 1, borderRadius = 16 }: Props) {
         const isVideo = m.type === "video" || m.type === "gif";
         const isErrored = errored[m.url + idx];
         const span = cellSpans[idx] || {};
+        const cropH = typeof cellHeight === "number" ? cellHeight : undefined;
 
-        // For single images, use natural aspect ratio (no fixed height).
-        // For grids, use fixed cellHeight with objectFit: cover.
-        const containerMinHeight = isSingle
-          ? undefined
-          : typeof cellHeight === "number"
-            ? cellHeight
-            : 200;
-
-        // Image styling: single images use "contain" (no crop),
-        // grid images use "cover" (crop to fill cell).
-        const imgStyle: React.CSSProperties = isSingle
+        const imgStyle: React.CSSProperties = containMedia
           ? {
               width: "100%",
               height: "auto",
-              maxHeight: Math.round(506 * scale),
+              maxHeight: maxContainH,
               objectFit: "contain",
               display: "block",
+              ...(m.width && m.height ? { aspectRatio: `${m.width} / ${m.height}` } : {}),
             }
           : {
               width: "100%",
               height: "100%",
               objectFit: "cover",
               display: "block",
-              maxHeight: typeof cellHeight === "number" ? cellHeight : undefined,
+              maxHeight: cropH,
             };
+
+        const cellBase: React.CSSProperties = {
+          ...span,
+          position: "relative",
+          minWidth: 0,
+          minHeight: 0,
+          width: "100%",
+          overflow: "hidden",
+          background: placeholderBg,
+        };
 
         if (isErrored) {
           return (
             <div
               key={m.url + idx}
               style={{
-                ...span,
-                minHeight: typeof cellHeight === "number" ? cellHeight : 200,
-                background: placeholderBg,
+                ...cellBase,
+                minHeight: cropH ?? 200,
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
@@ -263,14 +248,15 @@ function MediaBlockBase({ media, theme, scale = 1, borderRadius = 16 }: Props) {
           <div
             key={m.url + idx}
             style={{
-              ...span,
-              position: "relative",
-              background: placeholderBg,
-              overflow: "hidden",
-              minHeight: containerMinHeight,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
+              ...cellBase,
+              ...(containMedia
+                ? {}
+                : {
+                    minHeight: cropH ?? 200,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }),
             }}
           >
             {isVideo ? (
@@ -278,7 +264,7 @@ function MediaBlockBase({ media, theme, scale = 1, borderRadius = 16 }: Props) {
                 src={m.url}
                 poster={m.posterUrl}
                 type={m.type as "video" | "gif"}
-                isSingle={isSingle}
+                isSingle={containMedia}
                 scale={scale}
                 placeholderBg={placeholderBg}
                 placeholderColor={placeholderColor}

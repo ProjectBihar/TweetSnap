@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { Loader2, AlertCircle, ClipboardPaste, Link as LinkIcon } from "lucide-react";
+import { AlertCircle, ClipboardPaste, Link as LinkIcon } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { useEditorStore } from "@/store/editor-store";
 import { fetchPostFromUrl } from "@/lib/fetch/client";
@@ -12,41 +12,54 @@ export function SourceInput() {
   const setSourceUrl = useEditorStore((s) => s.setSourceUrl);
   const loadPostIntoEditor = useEditorStore((s) => s.loadPostIntoEditor);
 
+  const setFetchStatus = useEditorStore((s) => s.setFetchStatus);
+
   const [status, setStatus] = useState<"idle" | "loading" | "ok" | "error">("idle");
   const [errorMsg, setErrorMsg] = useState("");
 
-  const doFetch = useCallback(async (url: string) => {
-    const result = await fetchPostFromUrl(url);
+  const doFetch = useCallback(async (url: string, signal: AbortSignal) => {
+    setFetchStatus("loading");
+    const result = await fetchPostFromUrl(url, signal);
+    if (signal.aborted || (!result.ok && result.reason === "aborted")) return;
     if (result.ok) {
       loadPostIntoEditor(result.post);
       setStatus("ok");
+      setFetchStatus("ok");
       setErrorMsg("");
     } else {
       setStatus("error");
+      setFetchStatus("error");
       setErrorMsg(result.error);
     }
-  }, [loadPostIntoEditor]);
+  }, [loadPostIntoEditor, setFetchStatus]);
 
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (!state.sourceUrl) {
       setStatus("idle");
       setErrorMsg("");
+      setFetchStatus("idle");
       return;
     }
     const parsed = parseTweetUrl(state.sourceUrl);
     if (!parsed.ok) {
       setStatus("error");
+      setFetchStatus("error");
       setErrorMsg(parsed.error || "Invalid URL");
       return;
     }
     setStatus("loading");
+    setFetchStatus("loading");
     setErrorMsg("");
+    const ac = new AbortController();
     const timer = setTimeout(() => {
-      void doFetch(state.sourceUrl);
+      void doFetch(state.sourceUrl, ac.signal);
     }, 600);
-    return () => clearTimeout(timer);
-  }, [state.sourceUrl, doFetch]);
+    return () => {
+      clearTimeout(timer);
+      ac.abort();
+    };
+  }, [state.sourceUrl, doFetch, setFetchStatus]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   const onPasteFromClipboard = async () => {
@@ -73,7 +86,7 @@ export function SourceInput() {
           value={state.sourceUrl}
           onChange={(e) => setSourceUrl(e.target.value)}
           aria-label="Tweet URL"
-          className="h-9 pl-8 pr-20 text-sm"
+          className="h-9 pl-8 pr-16 text-sm"
         />
         <div className="absolute right-1 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
           <button
@@ -91,6 +104,7 @@ export function SourceInput() {
               onClick={() => {
                 setSourceUrl("");
                 setStatus("idle");
+                setFetchStatus("idle");
                 setErrorMsg("");
               }}
               className="px-2 py-1 text-xs text-muted-foreground hover:text-foreground"
@@ -101,12 +115,6 @@ export function SourceInput() {
         </div>
       </div>
 
-      {status === "loading" && (
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <Loader2 size={12} className="animate-spin" />
-          Fetching…
-        </div>
-      )}
       {status === "ok" && (
         <div className="text-xs text-emerald-600 dark:text-emerald-400">
           Loaded — fields below are editable.

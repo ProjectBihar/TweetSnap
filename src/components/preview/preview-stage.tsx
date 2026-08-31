@@ -1,6 +1,6 @@
 "use client";
 
-import { forwardRef, useEffect, useMemo, useRef, useState, useLayoutEffect } from "react";
+import { forwardRef, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Maximize2, Minimize2, ZoomIn, ZoomOut } from "lucide-react";
 import type { EditorState, OutputRatioId } from "@/models/editor";
 import { resolveRatio } from "@/config/ratios";
@@ -9,6 +9,7 @@ import { PostCard, ThreadStack } from "./post-card";
 import { MinimalistPostCard } from "./minimalist-post-card";
 import { AnimatedDotGrid } from "./animated-dot-grid";
 import { computeBestFit } from "@/lib/rendering/best-fit";
+import { useEditorStore } from "@/store/editor-store";
 
 type Props = {
   state: EditorState;
@@ -35,6 +36,7 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
   { state },
   _ref
 ) {
+  const fetchStatus = useEditorStore((s) => s.fetchStatus);
   const stageRef = useRef<HTMLDivElement>(null);
   const cardWrapperRef = useRef<HTMLDivElement>(null);
   const [stageSize, setStageSize] = useState({ w: 0, h: 0 });
@@ -183,18 +185,10 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
       {/* Animated dot grid background — canvas-based, dots drift synchronously */}
       <AnimatedDotGrid color="#C4BCB0" />
 
-      {/* Card — IS the canvas. Scaled to fit the stage.
-          data-tweetsnap-card is on this element so export captures the card
-          at its natural size (cardWidth × auto/fixed height).
-          For portrait ratios: card fills the canvas (fillHeight = true).
-          The card has no border/shadow — it IS the canvas.
-          Content is centered vertically inside the card via justify-content.
-
-          In scroll mode (long thread): the card renders at natural scale and
-          the stage scrolls vertically. Top padding gives breathing room. */}
+      {/* Card — scaled to fit the stage. Export uses [data-tweetsnap-card]
+          on the inner node so capture is not cropped by this CSS scale. */}
       <div
         ref={cardWrapperRef}
-        data-tweetsnap-card
         style={{
           width: cardW,
           height: isFixedHeight ? cardH : "auto",
@@ -214,16 +208,23 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
           borderRadius: isFixedHeight ? 0 : state.appearance.curve,
         }}
       >
-        {/* Inner wrapper — scales the card down if content overflows the
-            fixed portrait canvas height. For short content, no scaling
-            (card stays at natural size, fillHeight centers content). */}
-        <div style={{
-          transform: `scale(${cardScale})`,
-          transformOrigin: "top left",
-          width: `${100 / cardScale}%`,
-          height: isFixedHeight ? `${100 / cardScale}%` : "auto",
-        }}>
-          {isMinimalist ? (
+        {/* Export target — NOT the fit-to-screen wrapper. html-to-image uses
+            getBoundingClientRect, which includes ancestor CSS scale and crops. */}
+        <div
+          data-tweetsnap-card
+          style={{
+            transform: `scale(${cardScale})`,
+            transformOrigin: "top left",
+            width: `${100 / cardScale}%`,
+            height: isFixedHeight ? `${100 / cardScale}%` : "auto",
+            background: canvasBg,
+            overflow: isFixedHeight ? "hidden" : "visible",
+            borderRadius: isFixedHeight ? 0 : state.appearance.curve,
+          }}
+        >
+          {fetchStatus === "loading" ? (
+            <TweetCardSkeleton width={cardW} radius={isFixedHeight ? 0 : state.appearance.curve} />
+          ) : isMinimalist ? (
             <MinimalistPostCard
               state={state}
               asExportTarget
@@ -366,3 +367,40 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
     </div>
   );
 });
+
+function TweetCardSkeleton({ width, radius }: { width: number; radius: number }) {
+  const bone: CSSProperties = {
+    background: "#E7E5E0",
+    borderRadius: 6,
+  };
+  return (
+    <div
+      style={{
+        width,
+        padding: 16,
+        background: "#FFFFFF",
+        borderRadius: radius,
+        boxSizing: "border-box",
+      }}
+      aria-busy
+      aria-label="Loading post"
+    >
+      <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+        <div className="animate-pulse" style={{ ...bone, width: 40, height: 40, borderRadius: 9999, flexShrink: 0 }} />
+        <div style={{ flex: 1 }}>
+          <div className="animate-pulse" style={{ ...bone, width: "42%", height: 12 }} />
+          <div className="animate-pulse" style={{ ...bone, width: "28%", height: 10, marginTop: 8 }} />
+        </div>
+      </div>
+      <div className="animate-pulse" style={{ ...bone, width: "100%", height: 12, marginTop: 16 }} />
+      <div className="animate-pulse" style={{ ...bone, width: "92%", height: 12, marginTop: 8 }} />
+      <div className="animate-pulse" style={{ ...bone, width: "68%", height: 12, marginTop: 8 }} />
+      <div className="animate-pulse" style={{ ...bone, width: "100%", height: 148, marginTop: 16, borderRadius: 12 }} />
+      <div style={{ display: "flex", gap: 20, marginTop: 16 }}>
+        <div className="animate-pulse" style={{ ...bone, width: 52, height: 10 }} />
+        <div className="animate-pulse" style={{ ...bone, width: 52, height: 10 }} />
+        <div className="animate-pulse" style={{ ...bone, width: 52, height: 10 }} />
+      </div>
+    </div>
+  );
+}

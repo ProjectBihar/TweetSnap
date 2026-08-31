@@ -53,12 +53,16 @@ type Store = {
   setShowParentPost: (b: boolean) => void;
   setShowParentMedia: (b: boolean) => void;
   setShowQuotedPost: (b: boolean) => void;
+  fetchStatus: "idle" | "loading" | "ok" | "error";
+  setFetchStatus: (s: "idle" | "loading" | "ok" | "error") => void;
 };
 
 export const useEditorStore = create<Store>()(
   persist(
     (set) => ({
       state: { ...DEFAULT_EDITOR_STATE },
+      fetchStatus: "idle",
+      setFetchStatus: (fetchStatus) => set({ fetchStatus }),
 
       setPost: (post) =>
         set((s) => ({ state: { ...s.state, post } })),

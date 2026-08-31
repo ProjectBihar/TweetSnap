@@ -3,11 +3,11 @@
 import { forwardRef, memo } from "react";
 import type { EditorState } from "@/models/editor";
 import type { PostModel } from "@/models/post";
-import { formatTimeLabel, formatDateLabel, formatCount } from "@/lib/sanitize";
+import { formatTimeLabel, formatDateLabel, formatCount, formatRelativeTime } from "@/lib/sanitize";
 import { Avatar } from "./author-row";
 import { MediaBlock } from "./media-block";
 import { TweetText } from "./tweet-text";
-import { VerifiedBadge, CardLogo } from "./verified-badge";
+import { VerifiedBadge, CardLogo, brandingLogoColor } from "./verified-badge";
 import { TwitterIcons } from "./twitter-icons";
 import { getTokens, scaleTokens, CHIRP_FONT_STACK } from "@/config/tweet-tokens";
 
@@ -114,7 +114,7 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
         }} aria-hidden>
           <CardLogo
             brandingMode={appearance.brandingMode}
-            color={appearance.theme === "dark" ? colors.textMuted : "rgb(29, 29, 31)"}
+            color={brandingLogoColor(appearance.theme)}
             birdColor={colors.birdBlue}
           />
         </div>
@@ -310,26 +310,209 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
 });
 
 /**
- * ThreadStack — renders a vertical stack of tweet cards connected by a
- * continuous vertical line (matching X.com's thread UI).
- *
- * Three render modes (determined by `state.thread.mode` + `showParentPost`):
- *
- *   1. "this-post" + showParentPost=false → just focal (1 card)
- *   2. "this-post" + showParentPost=true  → focal + up to 3 ancestors (context mode)
- *   3. "full-thread"                      → entire thread: ancestors + focal + descendants
- *
- * Layout:
- *   - Container: cardWidth wide, auto height, white/dark bg, single border + radius.
- *   - Each card: full PostCard with footer (per-tweet metrics).
- *   - Focal card (last in this-post/context mode, middle in full-thread):
- *     gets the platform branding logo. Ancestors/descendants don't.
- *   - Vertical connector line: absolute-positioned div spanning full stack
- *     height, in the avatar column (left: avatarSize/2). Color: border gray.
- *
- * The line is rendered as a SINGLE continuous div per card, but each div
- * extends from the top of its card to the bottom — so visually they
- * concatenate into one unbroken line spanning the entire stack.
+ * One post in a conversation thread — X / TwitterSnaps timeline layout:
+ * avatar column + connector, single-line header, body/media/metrics in
+ * the content column. Not a stack of independent cards.
+ */
+function ThreadItem({
+  state,
+  node,
+  isFocal,
+  isLast,
+  tokens,
+  colors,
+}: {
+  state: EditorState;
+  node: PostModel;
+  isFocal: boolean;
+  isLast: boolean;
+  tokens: ReturnType<typeof scaleTokens>;
+  colors: ReturnType<typeof getColors>;
+}) {
+  const { appearance, thread } = state;
+  const avatarSize = tokens.avatar.size;
+  const displayName = isFocal && state.content.displayName ? state.content.displayName : node.author.name;
+  const username = isFocal && state.content.username ? state.content.username : node.author.username;
+  const avatarUrl = isFocal && state.content.avatarUrl ? state.content.avatarUrl : node.author.avatarUrl;
+  const text = isFocal && state.content.text ? state.content.text : node.text;
+  const metrics = isFocal
+    ? {
+        replies: state.content.replies ?? node.metrics.replies,
+        reposts: state.content.reposts ?? node.metrics.reposts,
+        likes: state.content.likes ?? node.metrics.likes,
+        views: state.content.views ?? node.metrics.views,
+      }
+    : node.metrics;
+
+  return (
+    <div
+      data-tweetsnap-thread-item
+      style={{
+        position: "relative",
+        display: "flex",
+        alignItems: "flex-start",
+        gap: tokens.spacing.authorGap,
+        paddingBottom: isLast ? 0 : 16,
+      }}
+    >
+      {!isLast && (
+        <div
+          data-tweetsnap-thread-connector
+          aria-hidden
+          style={{
+            position: "absolute",
+            left: avatarSize / 2 - 1,
+            top: avatarSize,
+            bottom: 0,
+            width: 2,
+            background: appearance.theme === "dark" ? "#2F3336" : "#CFD9DE",
+            zIndex: 0,
+            pointerEvents: "none",
+          }}
+        />
+      )}
+
+      <div style={{ position: "relative", zIndex: 3, flexShrink: 0 }}>
+        <Avatar
+          author={{
+            name: displayName,
+            username,
+            avatarUrl,
+            verified: node.author.verified,
+            verifiedVariant: node.author.verifiedVariant,
+          }}
+          theme={appearance.theme}
+          customSize={avatarSize}
+        />
+      </div>
+
+      <div style={{ flex: 1, minWidth: 0, paddingTop: 1 }}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "baseline",
+            gap: 4,
+            minWidth: 0,
+            fontSize: tokens.typography.displayNameSize,
+            lineHeight: `${tokens.typography.bodyLineHeight}px`,
+            flexWrap: "nowrap",
+            paddingRight: appearance.brandingMode !== "none" ? tokens.icons.logoSize + 8 : 0,
+          }}
+        >
+          <span
+            style={{
+              fontWeight: tokens.typography.displayNameWeight,
+              color: colors.text,
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              flexShrink: 1,
+            }}
+          >
+            {displayName || "Display Name"}
+          </span>
+          {node.author.verified && (
+            <span style={{ flexShrink: 0, display: "inline-flex", alignItems: "center", position: "relative", top: 1 }}>
+              <VerifiedBadge
+                size={tokens.icons.verifiedBadgeSize}
+                variant={node.author.verifiedVariant || "blue"}
+              />
+            </span>
+          )}
+          <span
+            style={{
+              color: colors.textMuted,
+              fontWeight: tokens.typography.usernameWeight,
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              flexShrink: 1,
+            }}
+          >
+            @{username || "username"}
+          </span>
+          <span style={{ color: colors.textMuted, flexShrink: 0 }}>·</span>
+          <span style={{ color: colors.textMuted, flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>
+            {formatRelativeTime(node.createdAt) || formatTimeLabel(node.createdAt)}
+          </span>
+        </div>
+
+        {text ? (
+          <div style={{ marginTop: 4 }}>
+            <TweetText
+              text={text}
+              accentColor={colors.birdBlue}
+              textColor={colors.text}
+              fontSize={tokens.typography.bodySize}
+              lineHeight={tokens.typography.bodyLineHeight}
+              paragraphSpacing={tokens.typography.paragraphSpacing}
+            />
+          </div>
+        ) : null}
+
+        {node.media.length > 0 && (
+          <div style={{ marginTop: tokens.spacing.mediaTopMargin }}>
+            <MediaBlock
+              media={node.media}
+              theme={appearance.theme}
+              borderRadius={tokens.card.mediaBorderRadius}
+            />
+          </div>
+        )}
+
+        {thread.showQuotedPost && node.quotedPost && (
+          <div style={{ marginTop: tokens.spacing.quoteTopMargin }}>
+            <PostCard state={state} post={node.quotedPost} nested />
+          </div>
+        )}
+
+        <div
+          style={{
+            marginTop: 12,
+            display: "flex",
+            alignItems: "center",
+            gap: tokens.spacing.footerGroupGap,
+          }}
+        >
+          <TwitterIcons.Comment
+            size={tokens.icons.footerIconSize}
+            color={colors.textMuted}
+            count={metrics.replies}
+            countFontSize={tokens.typography.footerMetricSize}
+            countGap={tokens.spacing.iconCountGap}
+          />
+          <TwitterIcons.Repost
+            size={tokens.icons.footerIconSize}
+            color={colors.textMuted}
+            count={metrics.reposts}
+            countFontSize={tokens.typography.footerMetricSize}
+            countGap={tokens.spacing.iconCountGap}
+          />
+          <TwitterIcons.Like
+            size={tokens.icons.footerIconSize}
+            color={colors.textMuted}
+            count={metrics.likes}
+            countFontSize={tokens.typography.footerMetricSize}
+            countGap={tokens.spacing.iconCountGap}
+          />
+          {metrics.views !== undefined && (
+            <TwitterIcons.Views
+              size={tokens.icons.footerIconSize}
+              color={colors.textMuted}
+              count={metrics.views}
+              countFontSize={tokens.typography.footerMetricSize}
+              countGap={tokens.spacing.iconCountGap}
+            />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * ThreadStack — one conversation card (TwitterSnaps / X timeline), not a
+ * pile of independent tweet cards.
  */
 export function ThreadStack({
   state,
@@ -346,50 +529,27 @@ export function ThreadStack({
   const ancestors = post.parentChain ?? [];
   const descendants = post.threadPosts ?? [];
 
-  // Determine render set based on mode + Reply Focus toggle.
   let renderSet: PostModel[];
   if (state.thread.mode === "full-thread") {
-    // Full thread: ancestors + focal + descendants.
     renderSet = [...ancestors, post, ...descendants];
   } else if (state.thread.showParentPost && ancestors.length > 0) {
-    // Context mode: focal + last 3 ancestors (or fewer).
-    const contextDepth = 3;
-    const contextAncestors = ancestors.slice(Math.max(0, ancestors.length - contextDepth));
+    const contextAncestors = ancestors.slice(Math.max(0, ancestors.length - 3));
     renderSet = [...contextAncestors, post];
   } else {
-    // This-tweet mode: just focal.
     renderSet = [post];
   }
 
-  // If only 1 card, render a plain PostCard (no stack wrapper).
   if (renderSet.length === 1) {
     return <PostCard ref={ref} state={state} asExportTarget cardWidth={cardWidth} />;
   }
 
-  const theme = state.appearance.theme;
-  const isDark = theme === "dark";
-  const stackBg = isDark ? "#15161A" : "#FFFFFF";
-  const stackBorder = isDark ? "#2F3336" : "#EFF3F4";
-  const connectorColor = isDark ? "#2F3336" : "#CFD9DE";
-
-  // Compute scaled tokens (same logic as PostCard uses internally) so the
-  // connector line position stays aligned with the avatar at all slider
-  // settings. Without this, the line would drift away from the avatar when
-  // the user changes Text Size or Padding.
+  const colors = getColors(state.appearance.theme);
   const baseTokens = getTokens("parent");
-  const textSizeMultiplier = state.appearance.textSize / 15;
-  const paddingMultiplier = state.appearance.padding / 100;
-  const tokens = scaleTokens(baseTokens, textSizeMultiplier, paddingMultiplier);
-  const AVATAR_SIZE = tokens.avatar.size;
-  const CARD_PAD_X = tokens.spacing.cardPaddingX;
-  const CARD_PAD_Y = tokens.spacing.cardPaddingY;
-  // Connector line center is at the avatar's center (so the line passes
-  // through the middle of every avatar). The -1 offsets for the 2px line
-  // width so the line is centered on the avatar center.
-  const connectorLeft = CARD_PAD_X + AVATAR_SIZE / 2 - 1;
-  // Avatar's vertical center measured from the top of the card.
-  // = cardPaddingY + avatarRadius.
-  const avatarCenterY = CARD_PAD_Y + AVATAR_SIZE / 2;
+  const tokens = scaleTokens(
+    baseTokens,
+    state.appearance.textSize / 15,
+    state.appearance.padding / 100
+  );
 
   return (
     <div
@@ -399,77 +559,49 @@ export function ThreadStack({
         flexDirection: "column",
         width: cardWidth,
         height: "auto",
-        background: stackBg,
+        background: colors.bg,
+        color: colors.text,
         borderRadius: state.appearance.curve,
         overflow: "hidden",
-        border: `1px solid ${stackBorder}`,
+        border: `1px solid ${colors.border}`,
+        boxShadow: "0 4px 24px rgba(0,0,0,0.12)",
         position: "relative",
+        paddingLeft: tokens.spacing.cardPaddingX,
+        paddingRight: tokens.spacing.cardPaddingX,
+        paddingTop: tokens.spacing.cardPaddingY,
+        paddingBottom: tokens.spacing.cardPaddingY,
+        boxSizing: "border-box",
+        fontFamily: CHIRP_FONT_STACK,
       }}
     >
-      {renderSet.map((node, i) => {
-        const isActuallyFocal = node.id === post.id || (!post.id && i === renderSet.length - 1);
-        const isFirst = i === 0;
-        const isLast = i === renderSet.length - 1;
-
-        // Connector line geometry:
-        //   - First card: line starts at avatar center (top: avatarCenterY),
-        //     extends to bottom of card.
-        //   - Last card: line starts at top of card, extends to avatar center
-        //     (bottom: cardHeight - avatarCenterY).
-        //   - Middle cards: line spans full height (top: 0, bottom: 0).
-        //
-        // This produces a single continuous line from the first avatar's
-        // center to the last avatar's center, passing through all middle
-        // avatars. Matches X.com's thread UI.
-        const lineTop = isFirst ? avatarCenterY : 0;
-        const lineBottom = isLast ? `calc(100% - ${avatarCenterY}px)` : 0;
-
-        return (
-          <div
-            key={node.id || `node-${i}`}
-            style={{
-              position: "relative",
-              // Border between cards (except before the first).
-              borderTop: i === 0 ? "none" : `1px solid ${stackBorder}`,
-            }}
-          >
-            {/* Vertical connector line — runs through the avatar column.
-                Rendered ON TOP of the PostCard (zIndex 2 > PostCard's 1)
-                so it's visible over the card's white background.
-                The avatar inside the PostCard has its own stacking context
-                (position: relative) and a solid background, so it renders
-                ABOVE the line where they overlap — matching X.com's behavior
-                where the line is hidden behind the avatar. */}
-            <div
-              aria-hidden
-              style={{
-                position: "absolute",
-                left: connectorLeft,
-                top: lineTop,
-                bottom: lineBottom,
-                width: 2,
-                background: connectorColor,
-                zIndex: 2,
-                pointerEvents: "none",
-              }}
-            />
-
-            {/* The tweet card itself.
-                - Focal: full PostCard with branding logo (asThreadMember=false).
-                - Ancestors/descendants: PostCard with asThreadMember=true
-                  (no branding logo). */}
-            <div style={{ position: "relative", zIndex: 1 }}>
-              <PostCard
-                state={state}
-                post={node}
-                asExportTarget
-                asThreadMember={!isActuallyFocal}
-                cardWidth={cardWidth}
-              />
-            </div>
-          </div>
-        );
-      })}
+      {state.appearance.brandingMode !== "none" && (
+        <div
+          style={{
+            position: "absolute",
+            top: tokens.spacing.cardPaddingY,
+            right: tokens.spacing.cardPaddingX,
+            zIndex: 4,
+          }}
+          aria-hidden
+        >
+          <CardLogo
+            brandingMode={state.appearance.brandingMode}
+            color={brandingLogoColor(state.appearance.theme)}
+            birdColor={colors.birdBlue}
+          />
+        </div>
+      )}
+      {renderSet.map((node, i) => (
+        <ThreadItem
+          key={node.id || `node-${i}`}
+          state={state}
+          node={node}
+          isFocal={node.id === post.id || (!post.id && i === renderSet.length - 1)}
+          isLast={i === renderSet.length - 1}
+          tokens={tokens}
+          colors={colors}
+        />
+      ))}
     </div>
   );
 }
