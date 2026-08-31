@@ -24,8 +24,9 @@ import type { EditorState } from "@/models/editor";
 export type Mp4Progress = (progress: number, total: number) => void;
 
 const FPS = 30;
+const VIDEO_FPS = 15; // Reduced FPS for video exports (halves frame count)
 const REVEAL_FRAMES = 45; // 1.5s reveal animation
-const MAX_VIDEO_FRAMES = 900; // 30s max at 30fps
+const MAX_VIDEO_FRAMES = 150; // 10s max at 15fps (keep export reasonable)
 
 type VideoInfo = {
   el: HTMLVideoElement;
@@ -59,13 +60,17 @@ async function preloadVideos(
   const results: VideoInfo[] = [];
 
   for (const videoEl of videoEls) {
-    // Get the original src — for proxied videos, extract the real URL
+    // Get the original src — it may already be proxied by MediaBlock
     let src = videoEl.src || videoEl.querySelector("source")?.src;
     if (!src) continue;
 
-    // If the src is a proxy URL, use it as-is (our proxy handles CORS)
+    // If the src is already a proxy URL, use it as-is
     // If it's a direct video.twimg.com URL, route through proxy
-    if (src.startsWith("http") && src.includes("video.twimg.com")) {
+    // If it's a relative URL (e.g., /api/media-proxy?...), use as-is
+    if (src.startsWith("/api/media-proxy") || src.startsWith("http://localhost") || src.startsWith(window.location.origin)) {
+      // Already proxied — use as-is
+    } else if (src.startsWith("http") && (src.includes("video.twimg.com") || src.includes("ton.twimg.com"))) {
+      // Direct Twitter CDN URL — needs proxy
       src = `/api/media-proxy?url=${encodeURIComponent(src)}`;
     }
 
@@ -252,7 +257,8 @@ async function encodeFFmpeg(
   frames: ImageBitmap[],
   width: number,
   height: number,
-  onProgress?: (frame: number, total: number) => void
+  onProgress?: (frame: number, total: number) => void,
+  hasVideo: boolean = false
 ): Promise<Blob> {
   const { FFmpeg } = await import("@ffmpeg/ffmpeg");
   const { toBlobURL } = await import("@ffmpeg/util");
@@ -283,7 +289,7 @@ async function encodeFFmpeg(
   }
 
   await ffmpeg.exec([
-    "-framerate", String(FPS),
+    "-framerate", String(hasVideo ? VIDEO_FPS : FPS),
     "-i", "frame_%04d.png",
     "-c:v", "libx264",
     "-pix_fmt", "yuv420p",
@@ -304,7 +310,8 @@ async function encodeMediaRecorder(
   frames: ImageBitmap[],
   width: number,
   height: number,
-  onProgress?: (frame: number, total: number) => void
+  onProgress?: (frame: number, total: number) => void,
+  fps: number = FPS
 ): Promise<Blob> {
   const dpr = 2;
   const canvas = document.createElement("canvas");
@@ -314,7 +321,7 @@ async function encodeMediaRecorder(
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  const stream = canvas.captureStream(FPS);
+  const stream = canvas.captureStream(fps);
   const mimeCandidates = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"];
   const mimeType = mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) || "video/webm";
   const recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: 4_000_000 });
@@ -327,7 +334,7 @@ async function encodeMediaRecorder(
     recorder.start();
 
     let frameIdx = 0;
-    const frameDuration = 1000 / FPS;
+    const frameDuration = 1000 / fps;
     const drawNext = () => {
       if (frameIdx >= frames.length) { recorder.stop(); return; }
       ctx.fillStyle = "#ffffff";
@@ -383,17 +390,17 @@ export async function exportMp4(
     let hasReveal: boolean;
 
     if (videos.length > 0) {
-      // Has video: capture for the video's duration (capped)
+      // Has video: capture for the video's duration (capped), at 15fps
       const maxVideoDuration = Math.max(...videos.map((v) => v.el.duration || 0));
       const videoFrames = Math.min(
-        Math.ceil(maxVideoDuration * FPS),
+        Math.ceil(maxVideoDuration * VIDEO_FPS),
         MAX_VIDEO_FRAMES
       );
-      // Include reveal animation in first 45 frames, then continue with video
-      totalFrames = Math.max(REVEAL_FRAMES, videoFrames);
-      hasReveal = true; // first 45 frames have reveal
+      // Skip reveal animation for video tweets — go straight to video playback
+      totalFrames = videoFrames;
+      hasReveal = false;
     } else {
-      // No video: just the reveal animation
+      // No video: just the reveal animation at 30fps
       totalFrames = REVEAL_FRAMES;
       hasReveal = true;
     }
@@ -419,12 +426,12 @@ export async function exportMp4(
     };
 
     try {
-      const blob = await encodeFFmpeg(frames, width, height, encodeProgress);
+      const blob = await encodeFFmpeg(frames, width, height, encodeProgress, videos.length > 0);
       return { blob, mime: "video/mp4", ext: "mp4" };
     } catch (ffmpegErr) {
       console.warn("[mp4] ffmpeg.wasm failed, falling back to MediaRecorder:", ffmpegErr);
       try {
-        const blob = await encodeMediaRecorder(frames, width, height, encodeProgress);
+        const blob = await encodeMediaRecorder(frames, width, height, encodeProgress, videos.length > 0 ? VIDEO_FPS : FPS);
         return { blob, mime: "video/webm", ext: "webm" };
       } catch {
         throw new Error("Video encoding failed — both ffmpeg.wasm and MediaRecorder unavailable.");
