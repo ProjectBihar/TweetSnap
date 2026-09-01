@@ -131,13 +131,14 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
   const useScrollViewport = showThread && renderSetSize > 4;
 
   // Fit-to-screen: scale the card to fit within the stage.
-  // For scroll mode: don't fit-to-screen — render at natural scale + scroll.
+  // For scroll mode: fit the WIDTH (never above 1x) so phones aren't clipped;
+  // the stage scrolls vertically for the rest. Desktop wide columns resolve to 1.
   const stagePadding = 48;
   const zoomBarHeight = 56;
   const availW = Math.max(stageSize.w - stagePadding * 2, 0);
   const availH = Math.max(stageSize.h - stagePadding * 2 - zoomBarHeight, 0);
   const fitScale = useScrollViewport
-    ? 1  // natural scale in scroll mode; user can zoom in/out
+    ? Math.min(availW / cardW, 1)  // fit width; user can zoom in/out
     : Math.min(
         availW / cardW,
         availH / cardH,
@@ -192,6 +193,11 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
         style={{
           width: cardW,
           height: isFixedHeight ? cardH : "auto",
+          // The stage is display:flex — without this the wrapper flex-item
+          // SHRINKS below its explicit width on narrow screens (550 -> 390px
+          // on a phone), and its overflow:hidden then clips the right side of
+          // the thread. That squeeze also corrupted PNG/PDF export measuring.
+          flexShrink: 0,
           transform: `scale(${finalScale || 0.0001})`,
           transformOrigin: useScrollViewport ? "top center" : "center center",
           position: useScrollViewport ? "relative" : "absolute",
