@@ -1,7 +1,7 @@
 "use client";
 
 import type { EditorState } from "@/models/editor";
-import { collectFontFaceCss, prepareUnscaledClone, measureCard } from "@/lib/rendering/clone-card";
+import { collectFontFaceCss, mountUnscaledCard, waitForExportMedia } from "@/lib/rendering/clone-card";
 
 const pxToMm = (px: number) => (px * 25.4) / 96;
 
@@ -15,13 +15,22 @@ function pdfDocumentTitle(state: EditorState): string {
 }
 
 export async function exportPdf(cardEl: HTMLElement, state: EditorState): Promise<void> {
-  const canvasW = cardEl.offsetWidth;
-  const canvasH = cardEl.offsetHeight;
   const title = pdfDocumentTitle(state);
   const fontCss = collectFontFaceCss();
 
-  const clone = prepareUnscaledClone(cardEl);
-  const m = measureCard(clone);
+  // Mount an unscaled clone in the live document, wait for images + fonts,
+  // then measure its real rendered size. Measuring a detached clone yields 0,
+  // which used to produce a 0.26mm print page (broken PDF export).
+  const { clone, width, height, backgroundColor, cleanup } = await mountUnscaledCard(cardEl);
+
+  // The live card's layout box is the export canvas (same source of truth as
+  // the PNG export). Fixed-height ratios (9:16, 1:1, 4:5) render a canvas
+  // taller than the auto-collapsed clone — use the live box height so portrait
+  // PDFs keep their full ratio.
+  const boxH = cardEl.offsetHeight;
+  const pageW = width;
+  const pageH = Math.max(boxH, height);
+  if (boxH > height + 2) clone.style.height = `${pageH}px`;
 
   return new Promise<void>((resolve, reject) => {
     try {
@@ -42,6 +51,7 @@ export async function exportPdf(cardEl: HTMLElement, state: EditorState): Promis
           const doc = iframe.contentDocument;
           if (!doc) {
             iframe.remove();
+            cleanup();
             reject(new Error("Couldn't open print iframe"));
             return;
           }
@@ -55,19 +65,19 @@ export async function exportPdf(cardEl: HTMLElement, state: EditorState): Promis
     <style>
       ${fontCss}
       @page {
-        size: ${pxToMm(m.width)}mm ${pxToMm(m.height)}mm;
+        size: ${pxToMm(pageW)}mm ${pxToMm(pageH)}mm;
         margin: 0;
       }
       html, body {
         margin: 0;
         padding: 0;
-        background: ${m.backgroundColor || "#ffffff"};
+        background: ${backgroundColor || "#ffffff"};
         -webkit-print-color-adjust: exact;
         print-color-adjust: exact;
       }
       body {
-        width: ${m.width}px;
-        height: ${m.height}px;
+        width: ${pageW}px;
+        height: ${pageH}px;
       }
       button { display: none !important; }
     </style>
@@ -75,9 +85,13 @@ export async function exportPdf(cardEl: HTMLElement, state: EditorState): Promis
   <body></body>
 </html>`);
           doc.close();
+          // Adopt the clone into the print document — images are already
+          // loaded, so nothing re-fetches.
           doc.body.appendChild(clone);
+          cleanup();
 
-          setTimeout(() => {
+          // Wait for the iframe's images + fonts + two frames, then print.
+          waitForExportMedia(doc.body, doc).then(() => {
             try {
               iframe.contentWindow?.focus();
               iframe.contentWindow?.print();
@@ -89,20 +103,23 @@ export async function exportPdf(cardEl: HTMLElement, state: EditorState): Promis
               iframe.remove();
               reject(e);
             }
-          }, 250);
+          });
         } catch (e) {
           iframe.remove();
+          cleanup();
           reject(e);
         }
       };
 
       iframe.onerror = () => {
         iframe.remove();
+        cleanup();
         reject(new Error("Print iframe failed to load"));
       };
 
       document.body.appendChild(iframe);
     } catch (e) {
+      cleanup();
       reject(e);
     }
   });
