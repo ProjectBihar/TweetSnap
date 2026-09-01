@@ -1,10 +1,18 @@
 /* TweetSnap minimal service worker.
  * Goals (kept deliberately small):
  *  1. Satisfy PWA installability on browsers that still require a SW.
- *  2. Offline fallback: reopening the app without network still loads the shell.
- * Non-goals: aggressive caching (all /api/ and cross-origin requests untouched).
+ *  2. Offline: top-level navigations fall back to the cached app shell.
+ *
+ * Deliberately NOT intercepted (they pass through untouched, exactly as if
+ * no service worker existed):
+ *  - /api/* (dynamic serverless endpoints)
+ *  - fonts, images, stylesheets, media — the PDF/PNG export pipelines
+ *    re-fetch these inside hidden print/capture documents; keeping the SW
+ *    out of that path is what makes exports deterministic.
+ * Only /_next/static/* is served cache-first: those URLs are content-hashed
+ * (immutable), so a cached hit is always correct.
  */
-const CACHE = "tweetsnap-v1";
+const CACHE = "tweetsnap-v2";
 const SHELL = ["/"];
 
 self.addEventListener("install", (event) => {
@@ -30,25 +38,39 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
 
   const url = new URL(request.url);
-  // Never intercept cross-origin assets or our dynamic APIs.
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith("/api/")) return;
 
-  // Network-first; cache successful navigations and static chunks on the way
-  // through, fall back to the cache (then the shell) when offline.
+  // Immutable, content-hashed build assets → cache-first.
+  if (url.pathname.startsWith("/_next/static/")) {
+    event.respondWith(
+      caches.match(request).then(
+        (hit) =>
+          hit ||
+          fetch(request).then((response) => {
+            if (response.ok) {
+              const copy = response.clone();
+              caches.open(CACHE).then((cache) => cache.put(request, copy));
+            }
+            return response;
+          })
+      )
+    );
+    return;
+  }
+
+  // Top-level navigations → network-first with offline shell fallback.
+  // Everything else (fonts, images, /api/, …) is NOT intercepted.
+  if (request.mode !== "navigate") return;
+
   event.respondWith(
     fetch(request)
       .then((response) => {
-        if (response.ok && (request.mode === "navigate" || url.pathname.startsWith("/_next/"))) {
+        if (response.ok) {
           const copy = response.clone();
           caches.open(CACHE).then((cache) => cache.put(request, copy));
         }
         return response;
       })
-      .catch(() =>
-        caches
-          .match(request)
-          .then((hit) => hit || (request.mode === "navigate" ? caches.match("/") : undefined))
-      )
+      .catch(() => caches.match("/").then((shell) => shell || Response.error()))
   );
 });
