@@ -1,9 +1,19 @@
 "use client";
 
 import type { EditorState } from "@/models/editor";
-import { collectFontFaceCss, mountUnscaledCard, waitForExportMedia } from "@/lib/rendering/clone-card";
+import { collectFontFaceCss, mountUnscaledCard, normalizeCloneImages, waitForExportMedia } from "@/lib/rendering/clone-card";
 
 const pxToMm = (px: number) => (px * 25.4) / 96;
+
+/**
+ * iOS home-screen web apps (standalone PWAs) do not implement printing:
+ * window.print() silently does nothing there. Detect and fail with a
+ * clear message instead of a button that appears to do nothing.
+ */
+function isIOSStandalone(): boolean {
+  if (typeof navigator === "undefined") return false;
+  return (navigator as Navigator & { standalone?: boolean }).standalone === true;
+}
 
 function pdfDocumentTitle(state: EditorState): string {
   const handle = (state.content.username || state.post?.author.username || "tweet").replace(
@@ -15,28 +25,23 @@ function pdfDocumentTitle(state: EditorState): string {
 }
 
 export async function exportPdf(cardEl: HTMLElement, state: EditorState): Promise<void> {
+  if (isIOSStandalone()) {
+    throw new Error(
+      "Printing isn't available in the installed app on iPhone/iPad — open TweetSnap in Safari and export again.",
+    );
+  }
+
   const title = pdfDocumentTitle(state);
   const fontCss = collectFontFaceCss();
 
   // Mount an unscaled clone in the live document, wait for images + fonts,
   // then measure its real rendered size. Measuring a detached clone yields 0,
   // which used to produce a 0.26mm print page (broken PDF export).
+  // Images were normalized to eager + pinned absolute src BEFORE mounting
+  // (normalizeCloneImages inside prepareUnscaledClone), so this settles
+  // deterministically. Re-normalize here as harmless defense in depth.
   const { clone, width, height, backgroundColor, cleanup } = await mountUnscaledCard(cardEl);
-
-  // Force-load every image eagerly and pin it to its already-resolved
-  // absolute URL. The print iframe has a 0x0 viewport, so `loading="lazy"`
-  // images would NEVER start loading there — which hung Chrome's print
-  // preview forever (and blocked print() → stuck export spinner).
-  // srcset/sizes are stripped so the 0px viewport can't re-select a
-  // different (uncached) candidate.
-  clone.querySelectorAll("img").forEach((img) => {
-    img.loading = "eager";
-    img.decoding = "sync";
-    img.removeAttribute("srcset");
-    img.removeAttribute("sizes");
-    const abs = img.currentSrc || img.getAttribute("src") || "";
-    if (abs) img.setAttribute("src", abs);
-  });
+  normalizeCloneImages(clone);
   // Print videos as their poster frame — a pending <video> in the print
   // document can hang the preview the same way.
   clone.querySelectorAll("video").forEach((v) => {
