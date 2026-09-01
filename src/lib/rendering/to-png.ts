@@ -7,6 +7,17 @@ export type PngProgress = (ratio: number) => void;
 
 const MAX_CANVAS_DIM = 16384;
 
+// Apple devices silently blank canvases beyond WebKit's caps, which are far
+// below desktop Chrome's. Threads render at DPR 3-5 and can hit these caps,
+// producing an empty PNG — so clamp aggressively on Apple, leave desktop as-is.
+const IS_APPLE =
+  typeof navigator !== "undefined" &&
+  (/iP(hone|o(d|ad))/.test(navigator.userAgent) ||
+    // iPadOS 13+ masquerades as desktop Safari
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
+const APPLE_MAX_DIM = 4096;
+const APPLE_MAX_AREA = 16_777_216; // 4096 * 4096
+
 const HIDE_BUTTONS = (node: unknown) => {
   if (typeof node === "object" && node !== null && "tagName" in node) {
     if ((node as HTMLElement).tagName === "BUTTON") return false;
@@ -40,6 +51,14 @@ export async function exportPng(
   }
   if (Math.ceil(canvasW * pixelRatio) > MAX_CANVAS_DIM) {
     pixelRatio = Math.max(1, Math.floor(MAX_CANVAS_DIM / canvasW));
+  }
+  if (IS_APPLE) {
+    if (Math.ceil(Math.max(canvasW, canvasH) * pixelRatio) > APPLE_MAX_DIM) {
+      pixelRatio = Math.max(1, Math.floor(APPLE_MAX_DIM / Math.max(canvasW, canvasH)));
+    }
+    if (canvasW * canvasH * pixelRatio * pixelRatio > APPLE_MAX_AREA) {
+      pixelRatio = Math.max(1, Math.floor(Math.sqrt(APPLE_MAX_AREA / (canvasW * canvasH))));
+    }
   }
 
   if (onProgress) onProgress(0.1);
