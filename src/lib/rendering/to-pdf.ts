@@ -91,7 +91,9 @@ export async function exportPdf(cardEl: HTMLElement, state: EditorState): Promis
           cleanup();
 
           // Wait for the iframe's images + fonts + two frames, then print.
-          waitForExportMedia(doc.body, doc).then(() => {
+          // CAP the wait at 2.5s: a stalled image re-fetch must never block
+          // printing (an uncapped wait leaves the export spinner stuck).
+          const printNow = () => {
             try {
               iframe.contentWindow?.focus();
               iframe.contentWindow?.print();
@@ -103,7 +105,9 @@ export async function exportPdf(cardEl: HTMLElement, state: EditorState): Promis
               iframe.remove();
               reject(e);
             }
-          });
+          };
+          const waitCap = new Promise<void>((done) => setTimeout(done, 2500));
+          Promise.race([waitForExportMedia(doc.body, doc), waitCap]).then(printNow);
         } catch (e) {
           iframe.remove();
           cleanup();
