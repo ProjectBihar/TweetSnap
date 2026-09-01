@@ -28,7 +28,7 @@ const PreviewStage = dynamic(
 );
 
 export default function Home() {
-  const [mounted, setMounted] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState(0);
   const state = useEditorStore((s) => s.state);
@@ -41,35 +41,35 @@ export default function Home() {
   // Hydrate persisted store on mount.
   useEffect(() => {
     useEditorStore.persist.rehydrate();
-    setMounted(true);
+    setHydrated(true);
   }, []);
 
   // Seed with fixture on first mount.
   useEffect(() => {
-    if (mounted && !state.post && !state.content.text) {
+    if (hydrated && !state.post && !state.content.text) {
       loadPostIntoEditor(FIXTURE_POST);
     }
-  }, [mounted, state.post, state.content.text, loadPostIntoEditor]);
+  }, [hydrated, state.post, state.content.text, loadPostIntoEditor]);
 
   // Dev-only: load a fixture via ?fixture=<key> URL param (for testing).
   useEffect(() => {
-    if (!mounted) return;
+    if (!hydrated) return;
     const params = new URLSearchParams(window.location.search);
     const key = params.get("fixture");
     if (key && ALL_FIXTURES[key]) {
       loadPostIntoEditor(ALL_FIXTURES[key]);
     }
-  }, [mounted, loadPostIntoEditor]);
+  }, [hydrated, loadPostIntoEditor]);
 
   // Auto-fetch from ?url=<tweet-url> query param (for testing + shareable links).
   useEffect(() => {
-    if (!mounted) return;
+    if (!hydrated) return;
     const params = new URLSearchParams(window.location.search);
     const url = params.get("url");
     if (url) {
       setSourceUrl(url);
     }
-  }, [mounted, setSourceUrl]);
+  }, [hydrated, setSourceUrl]);
 
   // NOTE: The card theme is decoupled from the page chrome theme.
   // The page chrome (header, sidebar, preview bg) stays on its current
@@ -142,7 +142,7 @@ export default function Home() {
     toast.info("Reset to defaults");
   };
 
-  if (!mounted) {
+  if (!hydrated) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
         <div className="text-sm text-muted-foreground">Loading TweetSnap…</div>
@@ -159,7 +159,9 @@ export default function Home() {
         : "Download video";
 
   return (
-    <div className="h-screen flex flex-col bg-[#EAE6E0] overflow-hidden">
+    // h-dvh instead of h-screen (100vh): on iPhone Safari 100vh is taller than
+    // the visible area, pushing bottom controls behind the browser toolbar.
+    <div className="h-dvh flex flex-col bg-[#EAE6E0] overflow-hidden">
       {/* Header — fixed top */}
       <header className="h-14 border-b border-border bg-white flex-shrink-0 flex items-center justify-between px-4 sm:px-6">
         {/* Left: brand */}
@@ -206,10 +208,14 @@ export default function Home() {
         </div>
       </header>
 
-      {/* Main — two-column, no page scroll */}
-      <main className="flex-1 grid grid-cols-1 lg:grid-cols-[1fr_340px] overflow-hidden">
+      {/* Main — two-column on desktop; on mobile the preview row is fixed at 45vh
+          (280px floor via min-h on the section below) and the control panel takes
+          the rest. Without explicit rows the auto-sized preview row collapses to 0
+          height (its child is height:100% — circular) and the canvas disappears
+          on phones. */}
+      <main className="flex-1 grid grid-cols-1 grid-rows-[45vh_1fr] lg:grid-rows-1 lg:grid-cols-[1fr_340px] overflow-hidden">
         {/* Preview area */}
-        <section className="relative bg-[#EAE6E0] overflow-hidden">
+        <section className="relative min-h-[280px] bg-[#EAE6E0] overflow-hidden">
           <PreviewStage state={state} />
         </section>
 
