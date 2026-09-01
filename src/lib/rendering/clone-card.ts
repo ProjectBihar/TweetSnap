@@ -109,7 +109,18 @@ export function collectFontFaceCss(): string {
     }
     for (const rule of Array.from(rules)) {
       if (rule instanceof CSSFontFaceRule) {
-        chunks.push(rule.cssText);
+        // Absolutize url(...) references: the print iframe is an about:blank
+        // document, so relative font URLs (e.g. "../media/x.woff2" from the
+        // Next.js CSS bundle) would resolve against the wrong base and 404,
+        // silently degrading PDF text to fallback fonts.
+        const css = rule.cssText.replace(
+          /url\((['"]?)([^'")]+)\1\)/g,
+          (match, quote: string, url: string) =>
+            /^(data:|https?:)/i.test(url)
+              ? match
+              : `url(${quote}${new URL(url, document.baseURI).href}${quote})`,
+        );
+        chunks.push(css);
       }
     }
   }
