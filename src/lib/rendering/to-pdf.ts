@@ -23,6 +23,26 @@ export async function exportPdf(cardEl: HTMLElement, state: EditorState): Promis
   // which used to produce a 0.26mm print page (broken PDF export).
   const { clone, width, height, backgroundColor, cleanup } = await mountUnscaledCard(cardEl);
 
+  // Force-load every image eagerly and pin it to its already-resolved
+  // absolute URL. The print iframe has a 0x0 viewport, so `loading="lazy"`
+  // images would NEVER start loading there — which hung Chrome's print
+  // preview forever (and blocked print() → stuck export spinner).
+  // srcset/sizes are stripped so the 0px viewport can't re-select a
+  // different (uncached) candidate.
+  clone.querySelectorAll("img").forEach((img) => {
+    img.loading = "eager";
+    img.decoding = "sync";
+    img.removeAttribute("srcset");
+    img.removeAttribute("sizes");
+    const abs = img.currentSrc || img.getAttribute("src") || "";
+    if (abs) img.setAttribute("src", abs);
+  });
+  // Print videos as their poster frame — a pending <video> in the print
+  // document can hang the preview the same way.
+  clone.querySelectorAll("video").forEach((v) => {
+    if (v.poster) v.removeAttribute("src");
+  });
+
   // The live card's layout box is the export canvas (same source of truth as
   // the PNG export). Fixed-height ratios (9:16, 1:1, 4:5) render a canvas
   // taller than the auto-collapsed clone — use the live box height so portrait
