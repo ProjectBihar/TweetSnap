@@ -107,6 +107,10 @@ export function TwitterBirdLogo({ color = "#1DA1F2", size = 18 }: { color?: stri
  * This is the ONLY place that maps BrandingMode → rendered icon.
  * post-card.tsx calls this helper; no duplicated rendering logic elsewhere.
  */
+export function brandingLogoColor(theme: "light" | "dark"): string {
+  return theme === "dark" ? "#E7E9EA" : "rgb(29, 29, 31)";
+}
+
 export function CardLogo({
   brandingMode,
   color,

@@ -2,47 +2,22 @@
 
 import { toPng } from "html-to-image";
 import type { EditorState } from "@/models/editor";
-import { mountUnscaledCard } from "@/lib/rendering/clone-card";
 
 export type PngProgress = (ratio: number) => void;
 
-async function captureUnscaled(cardEl: HTMLElement, pixelRatio: number): Promise<string> {
-  const mounted = await mountUnscaledCard(cardEl);
-  const { clone, width, height, backgroundColor, cleanup } = mounted;
+const MAX_CANVAS_DIM = 16384;
 
-  try {
-    return await toPng(clone, {
-      width,
-      height,
-      pixelRatio,
-      cacheBust: true,
-      skipFonts: false,
-      backgroundColor,
-      style: {
-        transform: "none",
-        overflow: "visible",
-        width: `${width}px`,
-        height: `${height}px`,
-        margin: "0",
-        position: "static",
-      },
-      filter: (node) => {
-        if (typeof node === "object" && "tagName" in node) {
-          const el = node as HTMLElement;
-          if (el.tagName === "BUTTON") return false;
-        }
-        return true;
-      },
-    });
-  } finally {
-    cleanup();
+const HIDE_BUTTONS = (node: unknown) => {
+  if (typeof node === "object" && node !== null && "tagName" in node) {
+    if ((node as HTMLElement).tagName === "BUTTON") return false;
   }
-}
+  return true;
+};
 
 export async function exportPng(
   cardEl: HTMLElement,
   state: EditorState,
-  onProgress?: PngProgress
+  onProgress?: PngProgress,
 ): Promise<Blob> {
   const ancestorCount = state.post?.parentChain?.length ?? 0;
   const descendantCount = state.post?.threadPosts?.length ?? 0;
@@ -56,8 +31,35 @@ export async function exportPng(
   const renderSetCount = ancestorCount + 1 + descendantCount;
   const dpr = isThreadMode ? (renderSetCount > 10 ? 3 : 5) : 3;
 
+  const canvasW = cardEl.offsetWidth;
+  const canvasH = cardEl.offsetHeight;
+
+  let pixelRatio = dpr;
+  if (Math.ceil(canvasH * pixelRatio) > MAX_CANVAS_DIM) {
+    pixelRatio = Math.max(1, Math.floor(MAX_CANVAS_DIM / canvasH));
+  }
+  if (Math.ceil(canvasW * pixelRatio) > MAX_CANVAS_DIM) {
+    pixelRatio = Math.max(1, Math.floor(MAX_CANVAS_DIM / canvasW));
+  }
+
   if (onProgress) onProgress(0.1);
-  const dataUrl = await captureUnscaled(cardEl, dpr);
+
+  const dataUrl = await toPng(cardEl, {
+    width: canvasW,
+    height: canvasH,
+    pixelRatio,
+    cacheBust: false,
+    backgroundColor: undefined,
+    skipFonts: false,
+    style: {
+      transform: "none",
+      transformOrigin: "top left",
+      boxShadow: "none",
+      overflow: "visible",
+    },
+    filter: HIDE_BUTTONS,
+  });
+
   if (onProgress) onProgress(0.9);
 
   const res = await fetch(dataUrl);

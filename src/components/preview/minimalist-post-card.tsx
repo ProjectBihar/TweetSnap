@@ -7,7 +7,7 @@ import { formatRelativeTime } from "@/lib/sanitize";
 import { Avatar } from "./author-row";
 import { MediaBlock } from "./media-block";
 import { TweetText } from "./tweet-text";
-import { VerifiedBadge, CardLogo } from "./verified-badge";
+import { VerifiedBadge, CardLogo, brandingLogoColor } from "./verified-badge";
 import { PostCard } from "./post-card";
 import { getTokens, scaleTokens, CHIRP_FONT_STACK } from "@/config/tweet-tokens";
 
@@ -212,7 +212,7 @@ export const MinimalistPostCard = forwardRef<HTMLDivElement, MinimalistProps>(
           {appearance.brandingMode !== "none" && (
             <CardLogo
               brandingMode={appearance.brandingMode}
-              color={appearance.theme === "dark" ? colors.textMuted : "rgb(29, 29, 31)"}
+              color={brandingLogoColor(appearance.theme)}
               birdColor={colors.birdBlue}
             />
           )}

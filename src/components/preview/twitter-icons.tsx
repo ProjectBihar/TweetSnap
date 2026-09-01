@@ -48,6 +48,8 @@ const BOOKMARK_PATH = "M4 4.5C4 3.12 5.119 2 6.5 2h11C18.881 2 20 3.12 20 4.5v18
 // Share — single subpath (no inner cutout).
 const SHARE_PATH = "M12 2.59l5.7 5.7-1.41 1.42L13 6.41V16h-2V6.41l-3.3 3.3-1.41-1.42L12 2.59zM21 15l-.02 3.51c0 1.38-1.12 2.49-2.5 2.49H5.5C4.11 21 3 19.88 3 18.5V15h2v3.5c0 .28.22.5.5.5h12.98c.28 0 .5-.22.5-.5L19 15h2z";
 
+const VIEWS_PATH = "M8.75 21V3h2v18h-2zM18 21V8.5h2V21h-2zM4.5 21l.01-9H6.5v9h-2zM13.5 21v-6h2v6h-2z";
+
 // X.com engagement icon colors (extracted from the user's HTML: rgb(83, 100, 113))
 const HOVER_COLORS: Record<string, string> = {
   reply: "#1D9BF0",
@@ -108,7 +110,7 @@ function EngagementIcon({
     repost: REPOST_PATH,
     like: active ? HEART_FILLED_PATH : HEART_PATH,
     bookmark: BOOKMARK_PATH,
-    views: "",  // views icon not in provided HTML; handled separately if needed
+    views: VIEWS_PATH,
     share: SHARE_PATH,
   };
   const pathData = PATHS[variant];
