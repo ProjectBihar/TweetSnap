@@ -11,6 +11,20 @@ import { z } from "zod";
  * and the renderer treats undefined as "do not render this field".
  */
 
+/**
+ * A downloadable MP4 rendition of a video/gif tweet. Twitter serves several
+ * bitrates per video; we keep ALL of them so the UI can offer a quality
+ * picker — the highest-bitrate rendition alone can exceed 100 MB for long
+ * videos, which is too much for a one-click mobile download.
+ */
+export const VideoVariantSchema = z.object({
+  url: z.string().url(),
+  bitrate: z.number(),
+  width: z.number().optional(),
+  height: z.number().optional(),
+});
+export type VideoVariant = z.infer<typeof VideoVariantSchema>;
+
 export const MediaItemSchema = z.object({
   type: z.enum(["image", "video", "gif"]),
   url: z.string().url(),
@@ -21,6 +35,8 @@ export const MediaItemSchema = z.object({
   posterUrl: z.string().url().optional(),
   /** Duration in seconds for video media. */
   duration: z.number().optional(),
+  /** All MP4 renditions (highest bitrate first) for video/gif media. */
+  videoVariants: z.array(VideoVariantSchema).optional(),
 });
 
 export type MediaItem = z.infer<typeof MediaItemSchema>;
