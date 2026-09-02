@@ -123,7 +123,7 @@ function stripMediaUrls(text: string, raw: RawTweet): string {
   let result = text;
   for (const url of urlsToRemove) {
     // Use a global regex to remove all occurrences of this URL
-    const escapedUrl = url.replace(/[.*?^${}()|[\]\\]/g, "\\$&");
+    const escapedUrl = url.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     result = result.replace(new RegExp(escapedUrl, "g"), "");
   }
 
