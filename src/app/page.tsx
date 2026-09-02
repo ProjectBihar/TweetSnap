@@ -233,7 +233,10 @@ export default function Home() {
         await exportPdf(cardEl, state);
         toast.success("Choose Save as PDF — turn off Headers and footers");
       } else {
-        toast.info("Rendering card animation…", { duration: 5000 });
+        toast.info(
+          "Recording the card animation in real time — keep this tab visible until it finishes…",
+          { duration: 6000 }
+        );
         const { blob, ext } = await exportMp4(cardEl, state, (f, total) => {
           setExportProgress(Math.round((f / total) * 100));
         });
@@ -417,16 +420,20 @@ export default function Home() {
                     {selectedHeight > 0 ? `, ${selectedHeight}p` : ""}) — Wi-Fi recommended.
                   </p>
                 )}
+                <p className="text-xs text-muted-foreground">
+                  Prefer a standard shape? Pick 9:16, 1:1 or 4:5 under Output
+                  Ratio — the card animation follows it (full video length).
+                </p>
                 <Button
                   onClick={onExport}
                   disabled={exporting || savingVideo}
                   variant="outline"
                   size="sm"
                   className="h-9 w-full"
-                  title="Instead, export the styled tweet card as a short animated clip"
+                  title="Export the styled tweet card with the video playing inside it — full length, real-time recording"
                 >
                   <Clapperboard size={14} className="mr-1.5" />
-                  Card animation (10s clip)
+                  Card animation (full length)
                 </Button>
               </section>
             )}
