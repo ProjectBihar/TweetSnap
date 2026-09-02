@@ -123,7 +123,7 @@ function stripMediaUrls(text: string, raw: RawTweet): string {
   let result = text;
   for (const url of urlsToRemove) {
     // Use a global regex to remove all occurrences of this URL
-    const escapedUrl = url.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const escapedUrl = url.replace(/[.*?^${}()|[\]\\]/g, "\\$&");
     result = result.replace(new RegExp(escapedUrl, "g"), "");
   }
 
@@ -178,13 +178,30 @@ export function normalizeMedia(raw: RawTweet): MediaItem[] {
     if (m.type === "video") type = "video";
     else if (m.type === "animated_gif") type = "gif";
 
-    // For videos/gifs: pick the highest-bitrate mp4 variant.
+    // For videos/gifs: collect ALL mp4 variants (highest bitrate first) so
+    // the UI can offer a quality picker, and expose the exact duration.
     let videoUrl: string | undefined;
+    let videoVariants: MediaItem["videoVariants"];
+    let durationSec: number | undefined;
     if (type === "video" || type === "gif") {
       const variants = (m.video_info?.variants ?? [])
         .filter((v: AnyRecord) => v.content_type === "video/mp4")
         .sort((a: AnyRecord, b: AnyRecord) => (b.bitrate ?? 0) - (a.bitrate ?? 0));
       videoUrl = variants[0]?.url;
+      videoVariants = variants.map((v: AnyRecord) => {
+        // Resolution is embedded in the CDN path: /vid/avc1/1280x720/<id>.mp4
+        const dims = /\/(\d+)x(\d+)\//.exec(v.url || "");
+        return {
+          url: v.url as string,
+          bitrate: typeof v.bitrate === "number" ? v.bitrate : 0,
+          width: dims ? Number(dims[1]) : undefined,
+          height: dims ? Number(dims[2]) : undefined,
+        };
+      });
+      const ms = m.video_info?.duration_millis;
+      if (typeof ms === "number" && ms > 0) {
+        durationSec = Math.round(ms / 100) / 10; // one decimal
+      }
     }
 
     out.push({
@@ -196,6 +213,8 @@ export function normalizeMedia(raw: RawTweet): MediaItem[] {
       height: m.original_info?.height,
       alt: m.ext_alt_text,
       posterUrl: type !== "image" ? toFullResImageUrl(url) : undefined,
+      duration: durationSec,
+      videoVariants: videoVariants?.length ? videoVariants : undefined,
     });
   }
 
