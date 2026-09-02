@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef } from "react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
-import { Download, Sparkles, RotateCcw } from "lucide-react";
+import { Download, Sparkles, RotateCcw, Film } from "lucide-react";
 import { useEditorStore } from "@/store/editor-store";
 import { FIXTURE_POST, ALL_FIXTURES } from "@/lib/fixtures";
 import { resolveRatio } from "@/config/ratios";
@@ -31,6 +31,7 @@ export default function Home() {
   const [hydrated, setHydrated] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState(0);
+  const [savingVideo, setSavingVideo] = useState(false);
   const state = useEditorStore((s) => s.state);
   const loadPostIntoEditor = useEditorStore((s) => s.loadPostIntoEditor);
   const setSourceUrl = useEditorStore((s) => s.setSourceUrl);
@@ -119,6 +120,37 @@ export default function Home() {
     setTimeout(() => URL.revokeObjectURL(url), 30_000);
   };
 
+  // Video/GIF tweets carry the highest-bitrate original MP4 URL (already
+  // extracted by normalizeMedia). Offer it as a one-click download, routed
+  // through /api/media-proxy so the browser never hits Twitter CDN's
+  // Referer 403. This is a DIRECT download of the source video — separate
+  // from the styled-card MP4 export.
+  const originalVideoUrl = state.post?.media?.find(
+    (m) => (m.type === "video" || m.type === "gif") && m.url
+  )?.url;
+
+  const onDownloadOriginal = async () => {
+    if (!originalVideoUrl || savingVideo) return;
+    setSavingVideo(true);
+    toast.info("Downloading original video…");
+    try {
+      const src =
+        /^https?:\/\//i.test(originalVideoUrl) &&
+        !originalVideoUrl.startsWith(window.location.origin)
+          ? `/api/media-proxy?url=${encodeURIComponent(originalVideoUrl)}`
+          : originalVideoUrl;
+      const res = await fetch(src);
+      if (!res.ok) throw new Error("Couldn't fetch the original video");
+      const blob = await res.blob();
+      triggerDownload(blob, `tweetsnap-original-${Date.now()}.mp4`);
+      toast.success("Original video downloaded");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Download failed");
+    } finally {
+      setSavingVideo(false);
+    }
+  };
+
   const onBestFit = async () => {
     const { shrinkToFit, computeBestFit } = await import("@/lib/rendering/best-fit");
     if (state.output.ratio === "best-fit") {
@@ -186,6 +218,23 @@ export default function Home() {
           <span className="hidden lg:inline text-xs font-mono text-muted-foreground tabular-nums">
             {ratio.cardWidth} × {ratio.cardHeight ?? "auto"}
           </span>
+          {originalVideoUrl && (
+            <Button
+              onClick={onDownloadOriginal}
+              disabled={savingVideo || exporting}
+              variant="outline"
+              size="sm"
+              className="h-9"
+              title="Download the tweet's original video file (MP4)"
+            >
+              {savingVideo ? (
+                <div className="h-3.5 w-3.5 mr-1.5 rounded-full border-2 border-current border-r-transparent animate-spin" />
+              ) : (
+                <Film size={14} className="mr-1.5" />
+              )}
+              <span className="hidden sm:inline">Original video</span>
+            </Button>
+          )}
           <FormatTabs compact />
           <Button
             onClick={onExport}
