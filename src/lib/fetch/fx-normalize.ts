@@ -1,4 +1,4 @@
-import type { Author, MediaItem, Metrics, PostModel, VerifiedVariant } from "@/models/post";
+import type { Author, MediaItem, Metrics, PostModel, VerifiedVariant, VideoVariant } from "@/models/post";
 
 export type FxStatus = {
   type?: string;
@@ -122,6 +122,33 @@ function pickVideoUrl(item: Record<string, unknown>): string | undefined {
   return mid?.url ?? asString(item.url);
 }
 
+/**
+ * ALL downloadable MP4 renditions, highest bitrate first — the quality
+ * picker in the MP4 export section is built from this. Resolution is parsed
+ * from the CDN path (/vid/avc1/1280x720/…); fxtwitter format objects don't
+ * carry per-variant dimensions.
+ */
+function collectVideoVariants(item: Record<string, unknown>): VideoVariant[] {
+  return asArray(item.formats)
+    .map(asRecord)
+    .map((f) => ({
+      url: asString(f.url) ?? "",
+      bitrate: asCount(f.bitrate) ?? 0,
+      container: asString(f.container),
+    }))
+    .filter((f) => f.url && (f.container === "mp4" || f.url.includes(".mp4")))
+    .sort((a, b) => b.bitrate - a.bitrate)
+    .map((f) => {
+      const dims = /\/(\d+)x(\d+)\//.exec(f.url);
+      return {
+        url: f.url,
+        bitrate: f.bitrate,
+        width: dims ? Number(dims[1]) : undefined,
+        height: dims ? Number(dims[2]) : undefined,
+      };
+    });
+}
+
 export function normalizeFxMedia(raw: FxStatus): MediaItem[] {
   const media = asRecord(raw.media);
   const photos = asArray(media.photos).map(asRecord);
@@ -143,6 +170,7 @@ export function normalizeFxMedia(raw: FxStatus): MediaItem[] {
     seen.add(url);
     const t = asString(v.type);
     const isGif = t === "gif" || t === "animated_gif";
+    const variants = collectVideoVariants(v);
     out.push({
       type: isGif ? "gif" : "video",
       url,
@@ -150,6 +178,7 @@ export function normalizeFxMedia(raw: FxStatus): MediaItem[] {
       height: asCount(v.height),
       posterUrl: asString(v.thumbnail_url) ?? asString(v.thumbnail),
       duration: asCount(v.duration) ?? asCount(v.durationSeconds),
+      videoVariants: variants.length ? variants : undefined,
     });
   }
 
