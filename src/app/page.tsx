@@ -3,11 +3,12 @@
 import { useEffect, useState, useRef, useMemo } from "react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
-import { Download, Sparkles, RotateCcw, Film, Clapperboard } from "lucide-react";
+import { Download, Sparkles, RotateCcw, Film, Clapperboard, Images } from "lucide-react";
 import { useEditorStore } from "@/store/editor-store";
 import { FIXTURE_POST, ALL_FIXTURES } from "@/lib/fixtures";
 import { resolveRatio } from "@/config/ratios";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { Toaster } from "@/components/ui/sonner";
 import { toast } from "sonner";
 import { SourceInput } from "@/components/editor/source-input";
@@ -21,7 +22,7 @@ import { FormatTabs } from "@/components/export/format-tabs";
 import { exportPng } from "@/lib/rendering/to-png";
 import { exportPdf } from "@/lib/rendering/to-pdf";
 import { exportMp4 } from "@/lib/rendering/to-mp4";
-import type { MediaItem } from "@/models/post";
+import type { MediaItem, PostModel } from "@/models/post";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Original-video download (MP4 format + video tweet)
@@ -70,6 +71,26 @@ async function fetchVideoBlob(
     if (total > 0) onProgress(Math.min(1, received / total));
   }
   return new Blob(chunks, { type: "video/mp4" });
+}
+
+/**
+ * "Include media" toggle support — hide the tweet's photos/videos for a
+ * text-only card. Hiding is implemented by handing the preview a copy of
+ * the post tree with every `media` array emptied, so the card renderer,
+ * the thread stack, quoted tweets AND every export (which captures the
+ * preview DOM) all show a text-only card — zero renderer changes.
+ * The original-video download is NOT affected: it reads the unfiltered
+ * state, so a video tweet can still be downloaded while the card hides it.
+ */
+function stripPostMedia(p: PostModel): PostModel {
+  return {
+    ...p,
+    media: [],
+    quotedPost: p.quotedPost ? stripPostMedia(p.quotedPost) : undefined,
+    parentPost: p.parentPost ? stripPostMedia(p.parentPost) : undefined,
+    parentChain: p.parentChain?.map(stripPostMedia),
+    threadPosts: p.threadPosts?.map(stripPostMedia),
+  };
 }
 
 const PreviewStage = dynamic(
@@ -138,6 +159,23 @@ export default function Home() {
     [state.post]
   );
   const variantOptions = useMemo(() => buildVariantOptions(videoMedia), [videoMedia]);
+
+  // "Include media" toggle — ON by default. Shown only when the loaded tweet
+  // actually carries media (own, quoted, or thread members'). When OFF, the
+  // preview + exports render a text-only card via stripPostMedia().
+  const [includeMedia, setIncludeMedia] = useState(true);
+  const postHasMedia = useMemo(() => {
+    const has = (p?: PostModel | null): boolean =>
+      !!p && ((p.media?.length ?? 0) > 0
+        || has(p.quotedPost)
+        || (p.parentChain ?? []).some(has)
+        || (p.threadPosts ?? []).some(has));
+    return has(state.post);
+  }, [state.post]);
+  const displayState = useMemo(() => {
+    if (includeMedia || !state.post) return state;
+    return { ...state, post: stripPostMedia(state.post) };
+  }, [state, includeMedia]);
 
   // Exact file sizes for the quality labels (HEAD requests are tiny + parallel).
   useEffect(() => {
@@ -226,18 +264,18 @@ export default function Home() {
     setExportProgress(0);
     try {
       if (state.output.format === "png") {
-        const blob = await exportPng(cardEl, state, (p) => setExportProgress(Math.round(p * 100)));
+        const blob = await exportPng(cardEl, displayState, (p) => setExportProgress(Math.round(p * 100)));
         triggerDownload(blob, `tweetsnap-${Date.now()}.png`);
         toast.success("PNG downloaded");
       } else if (state.output.format === "pdf") {
-        await exportPdf(cardEl, state);
+        await exportPdf(cardEl, displayState);
         toast.success("Choose Save as PDF — turn off Headers and footers");
       } else {
         toast.info(
           "Recording the card animation in real time — keep this tab visible until it finishes…",
           { duration: 6000 }
         );
-        const { blob, ext } = await exportMp4(cardEl, state, (f, total) => {
+        const { blob, ext } = await exportMp4(cardEl, displayState, (f, total) => {
           setExportProgress(Math.round((f / total) * 100));
         });
         triggerDownload(blob, `tweetsnap-${Date.now()}.${ext}`);
@@ -265,14 +303,14 @@ export default function Home() {
   const onBestFit = async () => {
     const { shrinkToFit, computeBestFit } = await import("@/lib/rendering/best-fit");
     if (state.output.ratio === "best-fit") {
-      const bf = computeBestFit(state, 1200, 1200);
-      const fit = shrinkToFit(state, bf.ratioId);
+      const bf = computeBestFit(displayState, 1200, 1200);
+      const fit = shrinkToFit(displayState, bf.ratioId);
       setTextSize(fit.textSize);
       setPadding(fit.padding);
       setRatio(bf.ratioId);
       toast.success(`Best fit: ${bf.ratioId}`);
     } else {
-      const fit = shrinkToFit(state, state.output.ratio);
+      const fit = shrinkToFit(displayState, state.output.ratio);
       setTextSize(fit.textSize);
       setPadding(fit.padding);
       toast.success("Adjusted to fit");
@@ -359,7 +397,7 @@ export default function Home() {
       <main className="flex-1 grid grid-cols-1 grid-rows-[45vh_1fr] lg:grid-rows-1 lg:grid-cols-[1fr_340px] overflow-hidden">
         {/* Preview area */}
         <section className="relative min-h-[280px] bg-[#EAE6E0] overflow-hidden">
-          <PreviewStage state={state} />
+          <PreviewStage state={displayState} />
         </section>
 
         {/* Control panel — scrolls internally */}
@@ -384,6 +422,30 @@ export default function Home() {
             </div>
 
             <OutputRatio />
+
+            {/* Include media — show/hide the tweet's photos/videos.
+                Hidden = text-only card (preview + all exports). Shown only
+                when the loaded tweet actually carries media. */}
+            {postHasMedia && (
+              <section className="space-y-1.5" aria-label="Include media">
+                <div className="flex items-center justify-between gap-3">
+                  <h2 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
+                    <Images size={14} />
+                    Include media
+                  </h2>
+                  <Switch
+                    checked={includeMedia}
+                    onCheckedChange={setIncludeMedia}
+                    aria-label="Include media"
+                  />
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {includeMedia
+                    ? "The tweet's photos/videos are shown in the card."
+                    : "Text-only card — the tweet's photos/videos are hidden. Original video download is not affected."}
+                </p>
+              </section>
+            )}
 
             {/* Video download — quality picker for the tweet's original file.
                 Only shown when the MP4 tab is active and the tweet has video. */}
