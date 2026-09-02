@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState, useRef, useMemo } from "react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
-import { Download, Sparkles, RotateCcw, Film } from "lucide-react";
+import { Download, Sparkles, RotateCcw, Film, Clapperboard } from "lucide-react";
 import { useEditorStore } from "@/store/editor-store";
 import { FIXTURE_POST, ALL_FIXTURES } from "@/lib/fixtures";
 import { resolveRatio } from "@/config/ratios";
@@ -21,6 +21,56 @@ import { FormatTabs } from "@/components/export/format-tabs";
 import { exportPng } from "@/lib/rendering/to-png";
 import { exportPdf } from "@/lib/rendering/to-pdf";
 import { exportMp4 } from "@/lib/rendering/to-mp4";
+import type { MediaItem } from "@/models/post";
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Original-video download (MP4 format + video tweet)
+//
+// The tweet's REAL video file — full length, uncropped — is fetched DIRECTLY
+// from Twitter's CDN (video.twimg.com sends Access-Control-Allow-Origin: * ,
+// and only 403s on the Referer header, which referrerPolicy:"no-referrer"
+// removes). Going direct avoids the serverless proxy entirely: proxy
+// responses are truncated (~4.5 MB) on Vercel, which produced broken
+// "7-second" files for long videos.
+// ─────────────────────────────────────────────────────────────────────────────
+
+type VariantOption = {
+  url: string;
+  /** Parsed from the CDN path (e.g. 720 from /vid/avc1/1280x720/…). 0 if unknown. */
+  height: number;
+};
+
+/** Build the quality list for a video media item. Backward compatible: posts
+ *  fetched before videoVariants existed carry only the highest-bitrate `url`. */
+function buildVariantOptions(media: MediaItem | undefined): VariantOption[] {
+  if (!media) return [];
+  const raw = media.videoVariants?.length
+    ? media.videoVariants.map((v) => ({ url: v.url, height: v.height ?? 0 }))
+    : [{ url: media.url, height: media.height ?? 0 }];
+  return raw.filter((v) => !!v.url);
+}
+
+/** Stream a video into a Blob with progress. Direct from Twitter's CDN. */
+async function fetchVideoBlob(
+  url: string,
+  onProgress: (fraction: number) => void
+): Promise<Blob> {
+  const res = await fetch(url, { referrerPolicy: "no-referrer" });
+  if (!res.ok) throw new Error(`CDN returned ${res.status}`);
+  if (!res.body) return await res.blob(); // very old browsers — no progress
+  const total = Number(res.headers.get("content-length")) || 0;
+  const reader = res.body.getReader();
+  const chunks: BlobPart[] = [];
+  let received = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    received += value.length;
+    if (total > 0) onProgress(Math.min(1, received / total));
+  }
+  return new Blob(chunks, { type: "video/mp4" });
+}
 
 const PreviewStage = dynamic(
   () => import("@/components/preview/preview-stage").then((m) => m.PreviewStage),
@@ -32,6 +82,9 @@ export default function Home() {
   const [exporting, setExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState(0);
   const [savingVideo, setSavingVideo] = useState(false);
+  const [videoProgress, setVideoProgress] = useState(0);
+  const [qualityUrl, setQualityUrl] = useState<string>("");
+  const [variantSizes, setVariantSizes] = useState<Record<string, number>>({});
   const state = useEditorStore((s) => s.state);
   const loadPostIntoEditor = useEditorStore((s) => s.loadPostIntoEditor);
   const setSourceUrl = useEditorStore((s) => s.setSourceUrl);
@@ -77,6 +130,92 @@ export default function Home() {
   // light theme regardless of the card's appearance.theme setting.
   // The card's theme is applied locally inside PostCard via inline styles.
 
+  // Video/GIF tweets: offer the tweet's ORIGINAL video file (full length,
+  // uncropped) as the MP4 download. The styled-card animation stays available
+  // as a separate "Card animation" action in the sidebar.
+  const videoMedia = useMemo(
+    () => state.post?.media?.find((m) => m.type === "video" || m.type === "gif"),
+    [state.post]
+  );
+  const variantOptions = useMemo(() => buildVariantOptions(videoMedia), [videoMedia]);
+
+  // Exact file sizes for the quality labels (HEAD requests are tiny + parallel).
+  useEffect(() => {
+    let alive = true;
+    setVariantSizes({});
+    for (const o of variantOptions) {
+      fetch(o.url, { method: "HEAD", referrerPolicy: "no-referrer" })
+        .then((r) => {
+          const len = Number(r.headers.get("content-length")) || 0;
+          if (alive && r.ok && len > 0) {
+            setVariantSizes((s) => ({ ...s, [o.url]: len }));
+          }
+        })
+        .catch(() => {
+          /* label just shows the quality name */
+        });
+    }
+    return () => {
+      alive = false;
+    };
+  }, [variantOptions]);
+
+  // Default quality: highest rendition ≤720p (sane for phones); falls back to
+  // the highest available. The user can always switch in the sidebar.
+  const defaultVideoUrl = useMemo(() => {
+    const sane = variantOptions.filter((o) => o.height > 0 && o.height <= 720);
+    return (sane[0] ?? variantOptions[0])?.url ?? "";
+  }, [variantOptions]);
+  const selectedVideoUrl =
+    variantOptions.find((o) => o.url === qualityUrl)?.url ?? defaultVideoUrl;
+  const selectedSizeBytes = variantSizes[selectedVideoUrl];
+  const selectedHeight =
+    variantOptions.find((o) => o.url === selectedVideoUrl)?.height ?? 0;
+
+  const onDownloadVideo = async () => {
+    if (!selectedVideoUrl || savingVideo || exporting) return;
+    setSavingVideo(true);
+    setVideoProgress(0);
+    toast.info("Downloading original video — full length, uncropped…");
+    const filename = `tweetsnap-video-${Date.now()}.mp4`;
+    try {
+      // Primary: direct from Twitter's CDN (no size limit, full speed).
+      const blob = await fetchVideoBlob(selectedVideoUrl, (f) =>
+        setVideoProgress(Math.round(f * 100))
+      );
+      triggerDownload(blob, filename);
+      toast.success("Video downloaded");
+    } catch {
+      // Fallback: stream through our own proxy (smaller files / odd networks).
+      try {
+        const res = await fetch(
+          `/api/media-proxy?url=${encodeURIComponent(selectedVideoUrl)}`
+        );
+        if (!res.ok) throw new Error("proxy failed");
+        triggerDownload(await res.blob(), filename);
+        toast.success("Video downloaded");
+      } catch {
+        toast.error(
+          "Download failed — check your connection or pick a lower quality."
+        );
+      }
+    } finally {
+      setSavingVideo(false);
+      setVideoProgress(0);
+    }
+  };
+
+  // MP4 + video tweet → the primary button downloads the ORIGINAL video;
+  // otherwise it runs the card export pipeline (PNG / PDF / card animation).
+  const isVideoDownload = state.output.format === "mp4" && variantOptions.length > 0;
+  const onPrimaryExport = () => {
+    if (isVideoDownload) {
+      onDownloadVideo();
+    } else {
+      onExport();
+    }
+  };
+
   const onExport = async () => {
     const cardEl = document.querySelector<HTMLElement>("[data-tweetsnap-card]");
     if (!cardEl) {
@@ -94,7 +233,7 @@ export default function Home() {
         await exportPdf(cardEl, state);
         toast.success("Choose Save as PDF — turn off Headers and footers");
       } else {
-        toast.info("Capturing video — this may take a minute...", { duration: 5000 });
+        toast.info("Rendering card animation…", { duration: 5000 });
         const { blob, ext } = await exportMp4(cardEl, state, (f, total) => {
           setExportProgress(Math.round((f / total) * 100));
         });
@@ -118,37 +257,6 @@ export default function Home() {
     a.click();
     document.body.removeChild(a);
     setTimeout(() => URL.revokeObjectURL(url), 30_000);
-  };
-
-  // Video/GIF tweets carry the highest-bitrate original MP4 URL (already
-  // extracted by normalizeMedia). Offer it as a one-click download, routed
-  // through /api/media-proxy so the browser never hits Twitter CDN's
-  // Referer 403. This is a DIRECT download of the source video — separate
-  // from the styled-card MP4 export.
-  const originalVideoUrl = state.post?.media?.find(
-    (m) => (m.type === "video" || m.type === "gif") && m.url
-  )?.url;
-
-  const onDownloadOriginal = async () => {
-    if (!originalVideoUrl || savingVideo) return;
-    setSavingVideo(true);
-    toast.info("Downloading original video…");
-    try {
-      const src =
-        /^https?:\/\//i.test(originalVideoUrl) &&
-        !originalVideoUrl.startsWith(window.location.origin)
-          ? `/api/media-proxy?url=${encodeURIComponent(originalVideoUrl)}`
-          : originalVideoUrl;
-      const res = await fetch(src);
-      if (!res.ok) throw new Error("Couldn't fetch the original video");
-      const blob = await res.blob();
-      triggerDownload(blob, `tweetsnap-original-${Date.now()}.mp4`);
-      toast.success("Original video downloaded");
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Download failed");
-    } finally {
-      setSavingVideo(false);
-    }
   };
 
   const onBestFit = async () => {
@@ -218,34 +326,17 @@ export default function Home() {
           <span className="hidden lg:inline text-xs font-mono text-muted-foreground tabular-nums">
             {ratio.cardWidth} × {ratio.cardHeight ?? "auto"}
           </span>
-          {originalVideoUrl && (
-            <Button
-              onClick={onDownloadOriginal}
-              disabled={savingVideo || exporting}
-              variant="outline"
-              size="sm"
-              className="h-9"
-              title="Download the tweet's original video file (MP4)"
-            >
-              {savingVideo ? (
-                <div className="h-3.5 w-3.5 mr-1.5 rounded-full border-2 border-current border-r-transparent animate-spin" />
-              ) : (
-                <Film size={14} className="mr-1.5" />
-              )}
-              <span className="hidden sm:inline">Original video</span>
-            </Button>
-          )}
           <FormatTabs compact />
           <Button
-            onClick={onExport}
-            disabled={exporting}
+            onClick={onPrimaryExport}
+            disabled={exporting || savingVideo}
             size="sm"
             className="h-9 bg-foreground hover:bg-foreground/90"
           >
-            {exporting ? (
+            {exporting || savingVideo ? (
               <>
                 <div className="h-3.5 w-3.5 mr-1.5 rounded-full border-2 border-current border-r-transparent animate-spin" />
-                {exportProgress}%
+                {savingVideo ? `${videoProgress}%` : `${exportProgress}%`}
               </>
             ) : (
               <>
@@ -290,6 +381,56 @@ export default function Home() {
             </div>
 
             <OutputRatio />
+
+            {/* Video download — quality picker for the tweet's original file.
+                Only shown when the MP4 tab is active and the tweet has video. */}
+            {state.output.format === "mp4" && variantOptions.length > 0 && (
+              <section className="space-y-2" aria-label="Video download">
+                <h2 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
+                  <Film size={14} />
+                  Video download
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  Downloads the tweet's original video — full length, uncropped.
+                  Card styling and output ratio don't apply to it.
+                </p>
+                <label className="block">
+                  <span className="text-xs font-medium text-muted-foreground">Quality</span>
+                  <select
+                    value={selectedVideoUrl}
+                    onChange={(e) => setQualityUrl(e.target.value)}
+                    className="mt-1 h-9 w-full rounded-md border border-border bg-background px-2 text-sm"
+                  >
+                    {variantOptions.map((o) => (
+                      <option key={o.url} value={o.url}>
+                        {o.height > 0 ? `${o.height}p` : "Original"}
+                        {variantSizes[o.url]
+                          ? ` · ${Math.round(variantSizes[o.url] / 1_000_000)} MB`
+                          : ""}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {selectedSizeBytes > 40_000_000 && (
+                  <p className="text-xs text-amber-600">
+                    Large file (~{Math.round(selectedSizeBytes / 1_000_000)} MB
+                    {selectedHeight > 0 ? `, ${selectedHeight}p` : ""}) — Wi-Fi recommended.
+                  </p>
+                )}
+                <Button
+                  onClick={onExport}
+                  disabled={exporting || savingVideo}
+                  variant="outline"
+                  size="sm"
+                  className="h-9 w-full"
+                  title="Instead, export the styled tweet card as a short animated clip"
+                >
+                  <Clapperboard size={14} className="mr-1.5" />
+                  Card animation (10s clip)
+                </Button>
+              </section>
+            )}
+
             <StyleControls />
             <AppearanceControls />
             <SizingSpacingControls />
