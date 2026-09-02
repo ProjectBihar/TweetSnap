@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 const FORMATS: { id: ExportFormat; label: string; icon: typeof ImageIcon; hint: string }[] = [
   { id: "png", label: "PNG", icon: ImageIcon, hint: "Raster image, 3x DPR" },
   { id: "pdf", label: "PDF", icon: FileText, hint: "Save as PDF — custom page size, turn off headers" },
-  { id: "mp4", label: "MP4", icon: Video, hint: "Original video file for video tweets · card animation otherwise" },
+  { id: "mp4", label: "MP4", icon: Video, hint: "Original video for video tweets · styled card animation (full length) otherwise" },
 ];
 
 export function FormatTabs({ compact = false }: { compact?: boolean }) {
