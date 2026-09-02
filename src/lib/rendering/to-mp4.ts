@@ -3,27 +3,34 @@
 import type { EditorState } from "@/models/editor";
 
 /**
- * MP4/Video export — client-side, fast path (v2).
+ * MP4/Video export — card-styled animation (v3).
  *
- * Architecture, rewritten for SPEED and RELIABILITY:
+ * Architecture (v2 base, v3 fixes ratio stability + video alignment + length):
  *
- *   1. RENDER ONCE — the card is serialized exactly ONCE via html-to-image
- *      into a high-resolution bitmap (pixelRatio 2). The old pipeline
- *      re-serialized the whole DOM for EVERY frame (45× for the reveal,
- *      up to 150× for video tweets) — that alone took ~10s.
+ *   1. CLONE THE STAGE FRAME — the card's parent wrapper IS the output
+ *      canvas: it carries the exact size chosen in "Output Ratio"
+ *      (portrait 9:16/1:1/4:5 → fixed 720×1280 / 720×720 / 720×900;
+ *      landscape → ratio width × content height, same as PNG exports).
+ *      v2 cloned the bare inner card, whose layout size changes with
+ *      content (scale-compensation reflow) → drifting output ratio.
  *
- *   2. ANIMATE ON CANVAS — the reveal (fade + slide) and video overlays are
- *      cheap bitmap draws on a single composite canvas.
+ *   2. RESERVE THE VIDEO BOX — every <video> in the clone is replaced by a
+ *      same-size themed placeholder before the bitmap render. v2 stripped
+ *      video elements from the bitmap, collapsing the card layout (caption
+ *      slid up under the video, white band at the bottom → "cropped" look).
  *
- *   3. RECORD NATIVELY — canvas.captureStream() + MediaRecorder, preferring
- *      an H.264-in-MP4 mime (Chrome/Edge 126+, Safari, Android) so the
- *      hardware encoder produces a TRUE .mp4 in real time: a 1.5s reveal
- *      exports in ~2s. Falls back to .webm (Firefox, older Chromium).
+ *   3. RENDER ONCE — the card is serialized exactly ONCE via html-to-image
+ *      into a high-resolution bitmap (pixelRatio 2). Video overlays are
+ *      cheap bitmap draws on a single composite canvas, with proper
+ *      object-fit contain/cover math (v2 stretched frames into the box →
+ *      distortion for portrait videos / cover grids).
  *
- *   NO ffmpeg.wasm, NO CDN fetches. The old pipeline downloaded the ~30 MB
- *   ffmpeg core from unpkg.com AT EXPORT TIME — the #1 failure mode
- *   ("MP4 not working": unpkg slow/blocked → webm fallback → nothing on
- *   iOS, which cannot record webm) and a large part of the latency.
+ *   4. RECORD FULL LENGTH — real-time canvas.captureStream() + MediaRecorder,
+ *      H.264-in-MP4 first (Chrome/Edge 126+, Safari, Android), webm fallback.
+ *      v2 capped video tweets at 10 seconds (MAX_VIDEO_MS); v3 records the
+ *      whole clip. Export runs in real time — a 3:25 video takes ~3:25 and
+ *      the tab must stay visible. Bitrate adapts to length to keep the blob
+ *      memory-safe on phones.
  *
  * Progress: 0–20% load videos, 20–30% render, 30–95% record, 100% done.
  */
@@ -32,9 +39,11 @@ export type Mp4Progress = (progress: number, total: number) => void;
 
 const FPS = 30;
 const REVEAL_MS = 1500; // 1.5s fade + slide reveal (unchanged visual)
-const MAX_VIDEO_MS = 10_000; // cap video-tweet recordings at 10s
+const FALLBACK_VIDEO_MS = 10_000; // used only when the duration is unknown
 const DPR = 2; // crisp exports (matches old pixelRatio 2)
-const BITRATE = 12_000_000; // 12 Mbps — visually lossless for card UI
+const BITRATE_SHORT = 12_000_000; // 12 Mbps — visually lossless for card UI
+const BITRATE_LONG = 6_000_000; // long clips: halves memory, still crisp
+const LONG_CLIP_MS = 60_000; // > 60s → use BITRATE_LONG
 
 const MP4_MIMES = [
   "video/mp4;codecs=avc1.640028",
@@ -61,11 +70,13 @@ function pickRecorder(): { mimeType: string; ext: "mp4" | "webm" } | null {
 type VideoInfo = {
   /** Capture copy of the card's <video> (muted, CORS-tested). */
   el: HTMLVideoElement;
-  /** Position within the card, in card-natural px. */
+  /** Element box within the card, in card-natural px. */
   x: number;
   y: number;
   w: number;
   h: number;
+  /** How the card displays this video (matches CSS object-fit). */
+  fit: "contain" | "cover";
   /** Playback length in ms (finite; 0 if unknown). */
   durationMs: number;
   /** Whether frames can be drawn to canvas (CORS ok). */
@@ -74,24 +85,41 @@ type VideoInfo = {
   posterImg?: HTMLImageElement;
 };
 
+/** Resolve once the element has enough metadata to be measured. */
+function waitForMetadata(el: HTMLVideoElement, capMs = 3000): Promise<void> {
+  if (el.readyState >= 1) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => resolve();
+    el.onloadedmetadata = done;
+    el.onerror = done;
+    setTimeout(done, capMs);
+  });
+}
+
 /**
  * Load CORS-enabled capture copies of every <video> in the clone and
- * measure their positions relative to the card. Videos are routed through
- * /api/media-proxy (same-origin) so crossOrigin="anonymous" succeeds and
- * the canvas stays untainted. Videos that fail to load are skipped; videos
- * that taint the canvas fall back to their poster image.
+ * measure their positions relative to the card. Each cloned <video> is then
+ * replaced by a same-size placeholder div so the card bitmap keeps its
+ * layout when video elements are stripped from the render. Videos that fail
+ * to load are skipped; videos that taint the canvas fall back to poster.
  */
 async function loadCaptureVideos(
   clone: HTMLElement,
   cardWidth: number,
-  cardHeight: number,
 ): Promise<VideoInfo[]> {
   const videoEls = Array.from(clone.querySelectorAll("video"));
   if (videoEls.length === 0) return [];
 
+  // The clone's <video> elements start loading only when appended (cloneNode
+  // copies the src). Wait for metadata so the measured boxes are the real
+  // display boxes, not the 300×150 default. Capped so a dead URL can't hang.
+  await Promise.all(videoEls.map((el) => waitForMetadata(el)));
+
   const cardRect = clone.getBoundingClientRect();
+  // The clone root is fixed-position and untransformed, so rects are already
+  // in card-space px (any transform lives on an inner node and is included
+  // in getBoundingClientRect) — no extra scaling needed.
   const scaleX = cardWidth / (cardRect.width || 1);
-  const scaleY = cardHeight / (cardRect.height || 1);
 
   const results: VideoInfo[] = [];
 
@@ -168,16 +196,32 @@ async function loadCaptureVideos(
     const durationMs =
       Number.isFinite(rawDuration) && rawDuration > 0 ? rawDuration * 1000 : 0;
 
+    const computedFit = getComputedStyle(videoEl).objectFit;
+    const fit: "contain" | "cover" = computedFit === "cover" ? "cover" : "contain";
+
     results.push({
       el: testVideo,
       x: (rect.left - cardRect.left) * scaleX,
-      y: (rect.top - cardRect.top) * scaleY,
+      y: rect.top - cardRect.top,
       w: rect.width * scaleX,
-      h: rect.height * scaleY,
+      h: rect.height,
+      fit,
       durationMs,
       canvasReady,
       posterImg,
     });
+
+    // Reserve the video's box in the card bitmap: replace the live element
+    // with a same-size placeholder so the layout doesn't collapse when the
+    // bitmap render strips <video> nodes. The themed background matches what
+    // MediaBlock shows behind/around the video.
+    const placeholder = document.createElement("div");
+    placeholder.style.width = `${rect.width}px`;
+    placeholder.style.height = `${rect.height}px`;
+    placeholder.style.display = "block";
+    placeholder.style.background =
+      getComputedStyle(videoEl).backgroundColor || "#F1EEE5";
+    videoEl.replaceWith(placeholder);
   }
 
   return results;
@@ -185,7 +229,8 @@ async function loadCaptureVideos(
 
 /**
  * Render the card ONCE into a high-res bitmap. `filter` strips buttons and
- * video elements (videos are overlaid manually during recording).
+ * any leftover video elements (videos are overlaid manually during
+ * recording; their boxes are already reserved by placeholders).
  */
 async function renderCardBitmap(
   clone: HTMLElement,
@@ -221,6 +266,45 @@ async function renderCardBitmap(
 }
 
 /**
+ * Draw the video frame into its element box the way CSS object-fit does,
+ * so the overlay matches the on-screen card exactly.
+ */
+function drawFitted(
+  ctx: CanvasRenderingContext2D,
+  source: HTMLVideoElement | HTMLImageElement,
+  box: { x: number; y: number; w: number; h: number },
+  fit: "contain" | "cover",
+  dpr: number,
+) {
+  const vw = source instanceof HTMLVideoElement ? source.videoWidth : source.naturalWidth;
+  const vh = source instanceof HTMLVideoElement ? source.videoHeight : source.naturalHeight;
+  if (!vw || !vh) return;
+
+  const bx = box.x * dpr;
+  const by = box.y * dpr;
+  const bw = box.w * dpr;
+  const bh = box.h * dpr;
+  const scale = fit === "cover" ? Math.max(bw / vw, bh / vh) : Math.min(bw / vw, bh / vh);
+  const dw = vw * scale;
+  const dh = vh * scale;
+  const dx = bx + (bw - dw) / 2;
+  const dy = by + (bh - dh) / 2;
+
+  ctx.save();
+  ctx.beginPath();
+  // Rounded clip mirrors the media block's overflow-hidden rounded grid
+  // (MediaBlock renders its grid with border-radius 16).
+  if (typeof ctx.roundRect === "function") {
+    ctx.roundRect(bx, by, bw, bh, 16 * dpr);
+  } else {
+    ctx.rect(bx, by, bw, bh);
+  }
+  ctx.clip();
+  ctx.drawImage(source, dx, dy, dw, dh);
+  ctx.restore();
+}
+
+/**
  * Record `durationMs` of real-time canvas painting via MediaRecorder.
  * `drawFrame(tMs)` paints the composite for time t. Progress maps the
  * recording window onto 0..1.
@@ -229,6 +313,7 @@ function recordCanvas(
   canvas: HTMLCanvasElement,
   mimeType: string,
   durationMs: number,
+  bitrate: number,
   drawFrame: (tMs: number) => void,
   onProgress?: (fraction: number) => void,
 ): Promise<Blob> {
@@ -243,7 +328,7 @@ function recordCanvas(
 
     let recorder: MediaRecorder;
     try {
-      recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: BITRATE });
+      recorder = new MediaRecorder(stream, { mimeType, videoBitsPerSecond: bitrate });
     } catch {
       reject(new Error("Video recording is not supported in this browser."));
       return;
@@ -285,33 +370,54 @@ function recordCanvas(
 }
 
 /**
- * Off-screen clone of the card for capture (same measuring rules as the
- * PDF pipeline: natural width, measured height, no fit-to-screen scale).
+ * Off-screen clone of the card's STAGE FRAME for capture. The frame is the
+ * output canvas: fixed width per Output Ratio, fixed height for portrait
+ * ratios (9:16 / 1:1 / 4:5) and content height for landscape ones — exactly
+ * what PNG exports produce. Cloning the bare card instead would re-measure
+ * its compensating layout scale and let the ratio drift with content.
+ *
+ * Height is NOT measured here: the cloned <video> elements have no metadata
+ * yet (they start loading on append), so content height would be wrong.
+ * Call finalizeHeight() AFTER loadCaptureVideos() has replaced the videos
+ * with exact-size placeholders.
  */
 function createOffscreenClone(cardEl: HTMLElement): {
   clone: HTMLElement;
   width: number;
-  height: number;
   cleanup: () => void;
+  finalizeHeight: () => number;
 } {
-  const width = Math.max(1, Math.round(cardEl.offsetWidth));
-  const clone = cardEl.cloneNode(true) as HTMLElement;
+  const frame =
+    cardEl.parentElement instanceof HTMLElement &&
+    cardEl.parentElement.querySelector("[data-tweetsnap-card]") === cardEl
+      ? cardEl.parentElement
+      : cardEl;
+
+  const clone = frame.cloneNode(true) as HTMLElement;
 
   clone.style.position = "fixed";
   clone.style.left = "-99999px";
   clone.style.top = "0";
   clone.style.transform = "none";
-  clone.style.width = `${width}px`;
-  clone.style.height = "auto";
-  clone.style.overflow = "visible";
   clone.style.opacity = "1";
   clone.style.margin = "0";
   clone.style.zIndex = "-1";
   document.body.appendChild(clone);
-  const height = Math.max(1, Math.ceil(clone.scrollHeight || clone.offsetHeight));
-  clone.style.height = `${height}px`;
 
-  return { clone, width, height, cleanup: () => clone.remove() };
+  const width = Math.max(1, Math.round(clone.offsetWidth));
+  // Portrait frames carry an explicit px height (the ratio canvas).
+  const explicitHeight = /^\d+(\.\d+)?px$/.test(clone.style.height);
+
+  const finalizeHeight = () => {
+    const height = explicitHeight
+      ? Math.max(1, Math.round(clone.offsetHeight))
+      : Math.max(1, Math.ceil(clone.scrollHeight || clone.offsetHeight));
+    clone.style.height = `${height}px`;
+    clone.style.overflow = "hidden";
+    return height;
+  };
+
+  return { clone, width, cleanup: () => clone.remove(), finalizeHeight };
 }
 
 export async function exportMp4(
@@ -326,13 +432,17 @@ export async function exportMp4(
     );
   }
 
-  const { clone, width, height, cleanup } = createOffscreenClone(cardEl);
+  const { clone, width, cleanup, finalizeHeight } = createOffscreenClone(cardEl);
   let videos: VideoInfo[] = [];
 
   try {
-    // 0–20%: load capture copies of any <video> in the card.
+    // 0–20%: load capture copies of any <video> in the card (also swaps the
+    // cloned videos for exact-size placeholders). MUST run before the height
+    // is finalized, so landscape frames measure their real content height.
     onProgress?.(0, 100);
-    videos = await loadCaptureVideos(clone, width, height);
+    videos = await loadCaptureVideos(clone, width);
+
+    const height = finalizeHeight();
 
     // 20–30%: render the card ONCE at full quality.
     onProgress?.(20, 100);
@@ -362,20 +472,19 @@ export async function exportMp4(
         ctx.drawImage(bg, 0, (1 - t) * 24 * DPR, canvas.width, canvas.height);
         ctx.globalAlpha = 1;
       };
-      const blob = await recordCanvas(canvas, recorder.mimeType, REVEAL_MS, drawReveal, (f) =>
-        onProgress?.(30 + Math.round(f * 65), 100)
+      const blob = await recordCanvas(
+        canvas, recorder.mimeType, REVEAL_MS, BITRATE_SHORT, drawReveal,
+        (f) => onProgress?.(30 + Math.round(f * 65), 100)
       );
       onProgress?.(100, 100);
       return { blob, mime: recorder.mimeType.split(";")[0], ext: recorder.ext };
     }
 
-    // Video tweet: record real playback (muted) over the static card.
-    // Real-time capture replaces 150 seek+re-render cycles — a 5s clip now
-    // takes ~5s instead of tens of seconds.
-    const durationMs = Math.min(
-      Math.max(...videos.map((v) => v.durationMs), 1000),
-      MAX_VIDEO_MS
-    );
+    // Video tweet: record the FULL clip in real time (muted) over the static
+    // card. The output keeps the exact Output Ratio of the card frame.
+    const durationMs = Math.max(...videos.map((v) => v.durationMs), 0) || FALLBACK_VIDEO_MS;
+    const bitrate = durationMs > LONG_CLIP_MS ? BITRATE_LONG : BITRATE_SHORT;
+
     for (const v of videos) {
       if (v.canvasReady) {
         try {
@@ -390,27 +499,21 @@ export async function exportMp4(
     const drawPlayback = () => {
       paintBase();
       for (const v of videos) {
-        const dx = v.x * DPR;
-        const dy = v.y * DPR;
-        const dw = v.w * DPR;
-        const dh = v.h * DPR;
+        const box = { x: v.x, y: v.y, w: v.w, h: v.h };
         if (v.canvasReady && v.el.readyState >= 2) {
           try {
-            ctx.drawImage(v.el, dx, dy, dw, dh);
+            drawFitted(ctx, v.el, box, v.fit, DPR);
             continue;
           } catch {
             /* fall through to poster */
           }
         }
-        if (v.posterImg) ctx.drawImage(v.posterImg, dx, dy, dw, dh);
+        if (v.posterImg) drawFitted(ctx, v.posterImg, box, v.fit, DPR);
       }
     };
 
     const blob = await recordCanvas(
-      canvas,
-      recorder.mimeType,
-      durationMs,
-      drawPlayback,
+      canvas, recorder.mimeType, durationMs, bitrate, drawPlayback,
       (f) => onProgress?.(30 + Math.round(f * 65), 100)
     );
     onProgress?.(100, 100);
