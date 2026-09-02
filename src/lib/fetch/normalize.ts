@@ -371,7 +371,9 @@ function normalizeCard(raw: RawTweet): PostModel["card"] | undefined {
 function normalizeQuotedPost(raw: RawTweet): PostModel | undefined {
   if (!raw.quoted_tweet) return undefined;
   // Recursively normalize the quoted tweet.
-  return normalizeSyndication(raw.quoted_tweet);
+  // (normalizeSyndication returns PostModel | null — map null to undefined
+  // to match this function's contract.)
+  return normalizeSyndication(raw.quoted_tweet) ?? undefined;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
