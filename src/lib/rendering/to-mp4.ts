@@ -3,9 +3,10 @@
 import type { EditorState } from "@/models/editor";
 
 /**
- * MP4/Video export — card-styled animation (v3).
+ * MP4/Video export — card-styled animation (v4: with the tweet's audio).
  *
- * Architecture (v2 base, v3 fixes ratio stability + video alignment + length):
+ * Architecture (v2 base, v3 fixes ratio stability + video alignment + length,
+ * v4 adds the video's AUDIO to the recording):
  *
  *   1. CLONE THE STAGE FRAME — the card's parent wrapper IS the output
  *      canvas: it carries the exact size chosen in "Output Ratio"
@@ -32,6 +33,15 @@ import type { EditorState } from "@/models/editor";
  *      the tab must stay visible. Bitrate adapts to length to keep the blob
  *      memory-safe on phones.
  *
+ *   5. RECORD THE AUDIO (v4) — the capture videos play MUTED out loud;
+ *      their sound is routed through Web Audio into a recording-only
+ *      MediaStreamAudioDestinationNode that is NEVER connected to the
+ *      speakers, so the tweet's voice lands in the file without leaking
+ *      from the user's device. The AudioContext is created synchronously
+ *      inside the click handler (contexts created outside a user gesture
+ *      start suspended → recorded silence). Mime selection then prefers
+ *      audio-capable recorders (avc1+mp4a for mp4, vp9/vp8+opus for webm).
+ *
  * Progress: 0–20% load videos, 20–30% render, 30–95% record, 100% done.
  */
 
@@ -52,17 +62,33 @@ const MP4_MIMES = [
   "video/mp4",
 ];
 const WEBM_MIMES = ["video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"];
+/** Preferred when the recording carries an audio track (the tweet's sound). */
+const MP4_MIMES_WITH_AUDIO = [
+  "video/mp4;codecs=avc1.640028,mp4a.40.2",
+  "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
+  "video/mp4;codecs=avc1,mp4a.40.2",
+  "video/mp4",
+];
+const WEBM_MIMES_WITH_AUDIO = [
+  "video/webm;codecs=vp9,opus",
+  "video/webm;codecs=vp8,opus",
+  "video/webm",
+];
 
-function pickRecorder(): { mimeType: string; ext: "mp4" | "webm" } | null {
+function pickRecorder(withAudio: boolean): { mimeType: string; ext: "mp4" | "webm" } | null {
   if (typeof MediaRecorder === "undefined") return null;
   if (typeof HTMLCanvasElement === "undefined" || !HTMLCanvasElement.prototype.captureStream) {
     return null;
   }
-  for (const m of MP4_MIMES) {
-    if (MediaRecorder.isTypeSupported(m)) return { mimeType: m, ext: "mp4" };
-  }
-  for (const m of WEBM_MIMES) {
-    if (MediaRecorder.isTypeSupported(m)) return { mimeType: m, ext: "webm" };
+  const lists = withAudio
+    ? [MP4_MIMES_WITH_AUDIO, WEBM_MIMES_WITH_AUDIO, MP4_MIMES, WEBM_MIMES]
+    : [MP4_MIMES, WEBM_MIMES];
+  for (const list of lists) {
+    for (const m of list) {
+      if (MediaRecorder.isTypeSupported(m)) {
+        return { mimeType: m, ext: m.startsWith("video/mp4") ? "mp4" : "webm" };
+      }
+    }
   }
   return null;
 }
@@ -166,6 +192,11 @@ async function loadCaptureVideos(
           resolve(); // load failed — skip this video (poster fallback below)
         };
         testVideo.src = src;
+        // Warm playback right away while muted (muted autoplay is always
+        // allowed — no gesture needed). Buffering during the CORS probe
+        // means the element is ready the moment recording starts, and the
+        // play() call happens inside the click's activation window.
+        testVideo.play().catch(() => {});
       });
     } catch {
       /* keep canvasReady = false */
@@ -316,11 +347,19 @@ function recordCanvas(
   bitrate: number,
   drawFrame: (tMs: number) => void,
   onProgress?: (fraction: number) => void,
+  audioTracks: MediaStreamTrack[] = [],
 ): Promise<Blob> {
   return new Promise<Blob>((resolve, reject) => {
     let stream: MediaStream;
     try {
       stream = canvas.captureStream(FPS);
+      for (const t of audioTracks) {
+        try {
+          stream.addTrack(t);
+        } catch {
+          /* track unusable — record video-only */
+        }
+      }
     } catch {
       reject(new Error("Canvas capture is not supported in this browser."));
       return;
@@ -425,7 +464,21 @@ export async function exportMp4(
   _state: EditorState,
   onProgress?: Mp4Progress
 ): Promise<{ blob: Blob; mime: string; ext: string }> {
-  const recorder = pickRecorder();
+  // Web Audio graph — created SYNCHRONOUSLY inside the click handler so the
+  // context starts "running" (created outside a user gesture it stays
+  // suspended and we would record silence). It carries the tweet video's
+  // sound into the recording WITHOUT playing it through the speakers.
+  let audioCtx: AudioContext | null = null;
+  try {
+    const AC = window.AudioContext ??
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (AC) audioCtx = new AC();
+    void audioCtx?.resume().catch(() => {});
+  } catch {
+    audioCtx = null;
+  }
+
+  const recorder = pickRecorder(false);
   if (!recorder) {
     throw new Error(
       "Video export needs Chrome, Edge or Safari — PNG and PDF still work in this browser."
@@ -434,6 +487,8 @@ export async function exportMp4(
 
   const { clone, width, cleanup, finalizeHeight } = createOffscreenClone(cardEl);
   let videos: VideoInfo[] = [];
+  let audioTracks: MediaStreamTrack[] = [];
+  let audioSources: MediaElementAudioSourceNode[] = [];
 
   try {
     // 0–20%: load capture copies of any <video> in the card (also swaps the
@@ -480,16 +535,56 @@ export async function exportMp4(
       return { blob, mime: recorder.mimeType.split(";")[0], ext: recorder.ext };
     }
 
-    // Video tweet: record the FULL clip in real time (muted) over the static
-    // card. The output keeps the exact Output Ratio of the card frame.
+    // Video tweet: record the FULL clip in real time (element audio routed
+    // through Web Audio, never through the speakers) over the static card.
+    // The output keeps the exact Output Ratio of the card frame.
     const durationMs = Math.max(...videos.map((v) => v.durationMs), 0) || FALLBACK_VIDEO_MS;
     const bitrate = durationMs > LONG_CLIP_MS ? BITRATE_LONG : BITRATE_SHORT;
+
+    // ── Audio capture (v4) ──────────────────────────────────────────────
+    // Route each capture video's sound into a recording-only destination.
+    // Elements keep playing muted until their routing is live, then unmute —
+    // from that moment the audio flows into the graph only, not out loud.
+    const routed = new Set<HTMLVideoElement>();
+    if (audioCtx) {
+      try {
+        if (audioCtx.state !== "running") await audioCtx.resume();
+      } catch {
+        /* stays suspended → silent video-only fallback below */
+      }
+      if (audioCtx.state === "running") {
+        try {
+          const dest = audioCtx.createMediaStreamDestination();
+          for (const v of videos) {
+            if (!v.canvasReady) continue;
+            const srcNode = audioCtx.createMediaElementSource(v.el);
+            srcNode.connect(dest);
+            audioSources.push(srcNode);
+            routed.add(v.el);
+          }
+          if (audioSources.length > 0) {
+            audioTracks = dest.stream.getAudioTracks();
+          }
+        } catch {
+          audioTracks = [];
+        }
+      }
+    }
+    // Use an audio-capable recorder only when we actually have audio AND a
+    // mime that supports it — otherwise the recorder would reject the mixed
+    // stream and we would lose the export entirely.
+    const audioRecorder = audioTracks.length > 0 ? pickRecorder(true) : null;
+    const useRecorder = audioRecorder ?? recorder;
 
     for (const v of videos) {
       if (v.canvasReady) {
         try {
+          v.el.pause();
           v.el.currentTime = 0;
           await v.el.play();
+          // Unmute ONLY when this element's audio is routed into the Web
+          // Audio graph — otherwise the sound would leak out loud.
+          if (routed.has(v.el)) v.el.muted = false;
         } catch {
           /* autoplay guard — poster frame still draws */
         }
@@ -513,19 +608,33 @@ export async function exportMp4(
     };
 
     const blob = await recordCanvas(
-      canvas, recorder.mimeType, durationMs, bitrate, drawPlayback,
-      (f) => onProgress?.(30 + Math.round(f * 65), 100)
+      canvas, useRecorder.mimeType, durationMs, bitrate, drawPlayback,
+      (f) => onProgress?.(30 + Math.round(f * 65), 100),
+      audioRecorder ? audioTracks : []
     );
     onProgress?.(100, 100);
-    return { blob, mime: recorder.mimeType.split(";")[0], ext: recorder.ext };
+    return { blob, mime: useRecorder.mimeType.split(";")[0], ext: useRecorder.ext };
   } finally {
     videos.forEach((v) => {
       try {
+        v.el.muted = true;
         v.el.pause();
       } catch {
         /* ignore */
       }
     });
+    for (const s of audioSources) {
+      try {
+        s.disconnect();
+      } catch {
+        /* ignore */
+      }
+    }
+    try {
+      void audioCtx?.close();
+    } catch {
+      /* ignore */
+    }
     cleanup();
   }
 }
