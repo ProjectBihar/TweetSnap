@@ -52,9 +52,22 @@ bun run build
 
 `bun run check` runs the equivalent full verification sequence. GitHub Actions runs the same checks on pushes and pull requests.
 
+## PWA
+
+TweetSnap can be installed from supported desktop and mobile browsers. After
+the first successful visit, the app shell, icons, fonts, and built assets are
+available offline; fetching a new post or remote media still requires a
+connection. Installed versions can also receive X/Twitter links through the
+system Share menu on platforms that support Web Share Target.
+
+Updates download in the background. When a new version is ready, TweetSnap
+offers a refresh instead of interrupting an edit or export in progress.
+
 ## Deployment
 
-Import the repository into Vercel and use the detected Next.js defaults. No add-ons or secrets are required. The app includes a service worker and web manifest for installation as a PWA.
+Import the repository into Vercel and use the detected Next.js defaults. No
+add-ons or secrets are required. PWA installation and service workers require
+HTTPS, which Vercel provides automatically.
 
 ## Privacy and limitations
 
