@@ -3,10 +3,10 @@
 import { forwardRef, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Maximize2, Minimize2, ZoomIn, ZoomOut } from "lucide-react";
 import type { EditorState, OutputRatioId } from "@/models/editor";
-import { resolveRatio } from "@/config/ratios";
+import { getRatioComposition, resolveRatio } from "@/config/ratios";
 import { THEME_TOKENS } from "@/config/themes";
 import { PostCard, ThreadStack } from "./post-card";
-import { MinimalistPostCard } from "./minimalist-post-card";
+import { MinimalistPostCard, MinimalistThreadStack } from "./minimalist-post-card";
 import { AnimatedDotGrid } from "./animated-dot-grid";
 import { computeBestFit } from "@/lib/rendering/best-fit";
 import { useEditorStore } from "@/store/editor-store";
@@ -38,7 +38,7 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
 ) {
   const fetchStatus = useEditorStore((s) => s.fetchStatus);
   const stageRef = useRef<HTMLDivElement>(null);
-  const cardWrapperRef = useRef<HTMLDivElement>(null);
+  const cardContentRef = useRef<HTMLDivElement>(null);
   const [stageSize, setStageSize] = useState({ w: 0, h: 0 });
   const [cardSize, setCardSize] = useState({ w: 0, h: 0 });
   const [userZoom, setUserZoom] = useState(1);
@@ -59,8 +59,8 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
 
   // Observe card's natural rendered size (before scaling).
   useEffect(() => {
-    if (!cardWrapperRef.current) return;
-    const el = cardWrapperRef.current;
+    if (!cardContentRef.current) return;
+    const el = cardContentRef.current;
     const ro = new ResizeObserver((entries) => {
       for (const e of entries) {
         // Get the actual content size (the unscaled card).
@@ -79,13 +79,13 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
 
   const ratioId: OutputRatioId = bestFit?.ratioId ?? state.output.ratio;
   const ratio = resolveRatio(ratioId);
+  const composition = getRatioComposition(ratioId);
 
-  // The card IS the canvas — card fills the entire output.
-  // Each ratio has its own cardWidth (450/550/720px).
-  // Landscape ratios: card height auto-grows with content.
-  // Portrait ratios: card height is fixed; content is scaled to fit.
+  // Landscape ratios use a conventional floating card. Fixed ratios use the
+  // full frame as the card surface, with the content inset for composition.
   const isFixedHeight = ratio.fixedHeight;
-  const cardW = ratio.cardWidth;
+  const cardW = composition.canvasWidth;
+  const contentW = composition.contentWidth;
 
   // For landscape: card height = auto (measured from DOM).
   // For portrait: card height = ratio.cardHeight (fixed).
@@ -96,8 +96,12 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
 
   // For portrait (fixedHeight): if content is taller than the fixed height,
   // scale the card down to fit (no clipping).
+  const availableContentHeight = Math.max(
+    1,
+    cardH - composition.paddingY * 2,
+  );
   const cardScale = isFixedHeight
-    ? Math.min(1, (ratio.cardHeight || cardNaturalH) / cardNaturalH)
+    ? Math.min(1, availableContentHeight / cardNaturalH)
     : 1;
 
   // Determine if we should render ThreadStack (thread mode or context mode with ancestors).
@@ -150,7 +154,7 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
   // tweet card itself, not the surrounding canvas/stage.
   const lightTokens = THEME_TOKENS.light;
   const stageBg = lightTokens.bg;
-  const canvasBg = lightTokens.cardBg;
+  const canvasBg = THEME_TOKENS[state.appearance.theme].cardBg;
 
   const toggleFullscreen = () => {
     if (!stageRef.current) return;
@@ -164,6 +168,7 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
   return (
     <div
       ref={stageRef}
+      data-tweetsnap-stage
       style={{
         position: "relative",
         width: "100%",
@@ -189,7 +194,6 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
       {/* Card — scaled to fit the stage. Export uses [data-tweetsnap-card]
           on the inner node so capture is not cropped by this CSS scale. */}
       <div
-        ref={cardWrapperRef}
         style={{
           width: cardW,
           height: isFixedHeight ? cardH : "auto",
@@ -207,7 +211,7 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
           marginBottom: useScrollViewport ? (stagePadding + zoomBarHeight) : 0,
           marginLeft: useScrollViewport ? "auto" : -(cardW / 2),
           marginRight: useScrollViewport ? "auto" : 0,
-          background: canvasBg,
+          background: isFixedHeight ? canvasBg : "transparent",
           overflow: "hidden",
           // Apply corner curve to the canvas wrapper (not just the inner card).
           // Portrait: no radius (card fills canvas). Landscape: use appearance.curve.
@@ -218,30 +222,49 @@ export const PreviewStage = forwardRef<HTMLDivElement, Props>(function PreviewSt
             getBoundingClientRect, which includes ancestor CSS scale and crops. */}
         <div
           data-tweetsnap-card
+          data-tweetsnap-ratio={ratioId}
           style={{
-            transform: `scale(${cardScale})`,
-            transformOrigin: "top left",
-            width: `${100 / cardScale}%`,
-            height: isFixedHeight ? `${100 / cardScale}%` : "auto",
-            background: canvasBg,
+            position: "relative",
+            width: cardW,
+            height: isFixedHeight ? cardH : "auto",
+            minHeight: isFixedHeight ? cardH : undefined,
+            background: isFixedHeight ? canvasBg : "transparent",
             overflow: isFixedHeight ? "hidden" : "visible",
             borderRadius: isFixedHeight ? 0 : state.appearance.curve,
+            boxSizing: "border-box",
           }}
         >
-          {fetchStatus === "loading" ? (
-            <TweetCardSkeleton width={cardW} radius={isFixedHeight ? 0 : state.appearance.curve} />
-          ) : isMinimalist ? (
-            <MinimalistPostCard
-              state={state}
-              asExportTarget
-              cardWidth={cardW}
-              fillHeight={isFixedHeight}
-            />
-          ) : showThread ? (
-            <ThreadStack state={state} cardWidth={cardW} />
-          ) : (
-            <PostCard state={state} asExportTarget cardWidth={cardW} fillHeight={isFixedHeight} />
-          )}
+          <div
+            ref={cardContentRef}
+            data-tweetsnap-card-content
+            style={{
+              width: contentW,
+              position: isFixedHeight ? "absolute" : "relative",
+              left: isFixedHeight ? "50%" : 0,
+              top: isFixedHeight ? "50%" : 0,
+              transform: isFixedHeight
+                ? `translate(-50%, -50%) scale(${cardScale})`
+                : "none",
+              transformOrigin: "center center",
+            }}
+          >
+            {fetchStatus === "loading" ? (
+              <TweetCardSkeleton width={contentW} radius={isFixedHeight ? 0 : state.appearance.curve} />
+            ) : showThread && isMinimalist ? (
+              <MinimalistThreadStack state={state} cardWidth={contentW} integratedCanvas={isFixedHeight} />
+            ) : showThread ? (
+              <ThreadStack state={state} cardWidth={contentW} integratedCanvas={isFixedHeight} />
+            ) : isMinimalist ? (
+              <MinimalistPostCard
+                state={state}
+                asExportTarget
+                cardWidth={contentW}
+                integratedCanvas={isFixedHeight}
+              />
+            ) : (
+              <PostCard state={state} asExportTarget cardWidth={contentW} integratedCanvas={isFixedHeight} />
+            )}
+          </div>
         </div>
       </div>
 

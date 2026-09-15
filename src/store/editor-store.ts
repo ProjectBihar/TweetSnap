@@ -2,6 +2,7 @@
 
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import type { StateStorage } from "zustand/middleware";
 import type { EditorState, OutputRatioId, ExportFormat } from "@/models/editor";
 import { BrandingMode } from "@/models/editor";
 import { DEFAULT_EDITOR_STATE } from "@/models/editor";
@@ -12,6 +13,12 @@ import {
   TEXT_SIZE_RANGE,
   PADDING_RANGE,
 } from "@/config/themes";
+
+const serverStorage: StateStorage = {
+  getItem: () => null,
+  setItem: () => undefined,
+  removeItem: () => undefined,
+};
 
 /**
  * Zustand store for the editor.
@@ -196,7 +203,9 @@ export const useEditorStore = create<Store>()(
     }),
     {
       name: "tweetsnap-editor",
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() =>
+        typeof window === "undefined" ? serverStorage : window.localStorage,
+      ),
       // Only persist appearance prefs — never persist fetched post / source URL.
       partialize: (s) => ({
         state: {

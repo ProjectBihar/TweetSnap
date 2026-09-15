@@ -1,117 +1,129 @@
 import type { EditorState, OutputRatioId } from "@/models/editor";
+import type { PostModel } from "@/models/post";
 import { RATIOS } from "@/config/ratios";
+import { getTokens, scaleTokens } from "@/config/tweet-tokens";
+import { selectThreadPosts } from "@/lib/editor-view";
 
-/**
- * Best Fit algorithm.
- *
- * Goal: pick the ratio (and optionally nudge textSize/padding) so the current
- * card content fits without clipping. We score every concrete ratio by how
- * close it is to the natural aspect ratio of the content, then pick the
- * closest match.
- *
- * Heuristic for "natural" content height:
- *  - Base height = padding * 2 + ~140px (avatar + name + author row)
- *  - + text rows * textSize * 1.4 (line-height)
- *  - + media block (~320px if present)
- *  - + quoted post (~140px if present)
- *  - + metrics (~60px)
- *
- * Width: text wraps at ~ (1200 - padding*2)px, so text rows ≈ ceil(textLength / charsPerLine).
- * charsPerLine ≈ floor(availableWidth / (textSize * 0.55)) — average char width factor.
- */
 export type BestFitResult = {
   ratioId: Exclude<OutputRatioId, "best-fit">;
   score: number;
   reason: string;
 };
 
-function estimateContentHeight(state: EditorState): number {
-  const p = state.appearance.padding;
-  const ts = state.appearance.textSize;
-  const text = state.content.text || "";
-  const isMinimalist = state.appearance.style === "minimalist";
-  const hasMedia = (state.post?.media?.length ?? 0) > 0;
-  const hasQuoted = !!state.post?.quotedPost && state.thread.showQuotedPost;
-
-  // Approx chars per line at the Standard ratio's card width (550px).
-  // Best-fit runs before a ratio is selected, so we use the default (Standard).
-  const CARD_WIDTH = 550;
-  const availableWidth = CARD_WIDTH - p * 2;
-  const charsPerLine = Math.max(20, Math.floor(availableWidth / (ts * 0.55)));
-  const lines = Math.max(1, Math.ceil(text.length / charsPerLine));
-
-  let h = p * 2; // outer padding
-  h += 40; // header logo
-  h += 56; // author row
-  h += p * 0.5; // gap to text
-  h += lines * ts * 1.4; // text
-  if (hasMedia && !isMinimalist) h += 320;
-  if (hasQuoted) h += 140;
-  h += 60; // metrics + timestamp
-  return h;
+function textLineCount(text: string, availableWidth: number, fontSize: number): number {
+  if (!text) return 0;
+  const charsPerLine = Math.max(8, Math.floor(availableWidth / (fontSize * 0.54)));
+  return text.split("\n").reduce(
+    (total, paragraph) => total + Math.max(1, Math.ceil(paragraph.length / charsPerLine)),
+    0,
+  );
 }
 
-function estimateContentWidth(_state: EditorState): number {
-  // The card is always 550px wide (CARD_WIDTH). Content width = card width.
-  return 550;
+function mediaHeight(post: PostModel | null | undefined, availableWidth: number): number {
+  const media = post?.media ?? [];
+  if (media.length === 0) return 0;
+  if (media.length === 1) {
+    const item = media[0];
+    if (item.width && item.height) {
+      return Math.min(506, availableWidth * (item.height / item.width));
+    }
+    return Math.min(320, availableWidth * 0.65);
+  }
+  return media.length === 2 ? Math.min(300, availableWidth * 0.62) : 280;
+}
+
+function estimatePostHeight(
+  state: EditorState,
+  width: number,
+  post: PostModel | null | undefined,
+  focal: boolean,
+): number {
+  const tokens = scaleTokens(
+    getTokens("parent"),
+    state.appearance.textSize / 15,
+    state.appearance.padding / 100,
+  );
+  const availableWidth = Math.max(80, width - tokens.spacing.cardPaddingX * 2);
+  const text = focal ? state.content.text : post?.text ?? "";
+  const lines = textLineCount(text, availableWidth, tokens.typography.bodySize);
+  const minimalist = state.appearance.style === "minimalist";
+
+  let height = tokens.spacing.cardPaddingY * 2 + tokens.avatar.size;
+  if (lines > 0) {
+    height += tokens.spacing.bodyTopMargin + lines * tokens.typography.bodyLineHeight;
+  }
+  const media = mediaHeight(post, availableWidth);
+  if (media > 0) height += tokens.spacing.mediaTopMargin + media;
+  if (state.thread.showQuotedPost && post?.quotedPost) {
+    height += tokens.spacing.quoteTopMargin;
+    height += Math.min(360, estimatePostHeight(state, availableWidth, post.quotedPost, false));
+  }
+  if (!minimalist) height += tokens.spacing.footerTopMargin + tokens.icons.footerIconSize;
+  return Math.ceil(height);
+}
+
+/** Estimate unscaled height using the same percentage/token model as the card. */
+export function estimateContentHeight(state: EditorState, width: number): number {
+  const posts = selectThreadPosts(state);
+  if (posts.length <= 1) return estimatePostHeight(state, width, state.post, true);
+  const items = posts.reduce(
+    (height, post) => height + estimatePostHeight(state, width, post, post === state.post),
+    0,
+  );
+  return Math.ceil(items + Math.max(0, posts.length - 1) * 16);
 }
 
 export function computeBestFit(
   state: EditorState,
-  _stageW: number,
-  _stageH: number
+  stageWidth: number,
+  stageHeight: number,
 ): BestFitResult {
-  const contentH = estimateContentHeight(state);
-  const contentW = estimateContentWidth(state);
-  const naturalAspect = contentW / contentH;
-
+  const availableStageWidth = Math.max(240, stageWidth - 96);
+  const availableStageHeight = Math.max(240, stageHeight - 152);
   let best: BestFitResult | null = null;
+
   for (const id of Object.keys(RATIOS) as (keyof typeof RATIOS)[]) {
-    const r = RATIOS[id];
-    // For landscape ratios: aspect = cardWidth / contentHeight (auto height)
-    // For portrait ratios: aspect = cardWidth / cardHeight (fixed)
-    const ratioH = r.fixedHeight ? (r.cardHeight || 1) : contentH;
-    const ratio = r.cardWidth / ratioH;
-    // Score: lower = better. We measure deviation on a log scale so 1:1 vs 4:5
-    // isn't dominated by absolute differences.
-    const score = Math.abs(Math.log(ratio / naturalAspect));
-    if (best === null || score < best.score) {
+    const ratio = RATIOS[id];
+    const contentHeight = estimateContentHeight(state, ratio.cardWidth);
+    const outputHeight = ratio.fixedHeight ? ratio.cardHeight ?? contentHeight : contentHeight;
+    const contentScale = ratio.fixedHeight ? Math.min(1, outputHeight / contentHeight) : 1;
+    const previewScale = Math.min(
+      1,
+      availableStageWidth / ratio.cardWidth,
+      availableStageHeight / outputHeight,
+    );
+    const readableScale = contentScale * previewScale;
+    const unusedHeight = ratio.fixedHeight
+      ? Math.max(0, outputHeight - contentHeight) / outputHeight
+      : 0;
+    const score = readableScale - unusedHeight * 0.12;
+    if (!best || score > best.score) {
       best = {
         ratioId: id,
         score,
-        reason: `content aspect ≈ ${naturalAspect.toFixed(2)} → closest to ${r.name} (${ratio.toFixed(2)})`,
+        reason: `${ratio.name} keeps about ${Math.round(readableScale * 100)}% readable scale in the current preview`,
       };
     }
   }
-  return best!;
+  return best ?? { ratioId: "standard", score: 0, reason: "Standard fallback" };
 }
 
-/**
- * Nudge textSize and padding down (within allowed ranges) until the content
- * fits inside the chosen ratio's height. Returns the recommended textSize /
- * padding, which the user can still override afterward.
- *
- * Updated for the new ranges: textSize 12-44, padding 50-200.
- */
 export function shrinkToFit(
   state: EditorState,
-  ratioId: Exclude<OutputRatioId, "best-fit">
+  ratioId: Exclude<OutputRatioId, "best-fit">,
 ): { textSize: number; padding: number } {
-  const r = RATIOS[ratioId];
-  const targetH = r.cardHeight || 1200;
-  const ts = state.appearance.textSize;
-  const p = state.appearance.padding;
-
-  // Try reducing textSize first (down to 12), then padding (down to 50).
-  for (let nts = ts; nts >= 12; nts -= 2) {
-    for (let np = p; np >= 50; np -= 10) {
-      const test: EditorState = {
+  const ratio = RATIOS[ratioId];
+  if (!ratio.fixedHeight || !ratio.cardHeight) {
+    return { textSize: state.appearance.textSize, padding: state.appearance.padding };
+  }
+  for (let textSize = state.appearance.textSize; textSize >= 12; textSize -= 1) {
+    for (let padding = state.appearance.padding; padding >= 50; padding -= 2) {
+      const candidate: EditorState = {
         ...state,
-        appearance: { ...state.appearance, textSize: nts, padding: np },
+        appearance: { ...state.appearance, textSize, padding },
       };
-      const h = estimateContentHeight(test);
-      if (h <= targetH) {
-        return { textSize: nts, padding: np };
+      if (estimateContentHeight(candidate, ratio.cardWidth) <= ratio.cardHeight) {
+        return { textSize, padding };
       }
     }
   }

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Rules for any agent working on this repository. Read this before making changes, every session. Full rationale and feature spec lives in `tweetsnap-zero-cost-master-plan.md` (kept in `/home/z/my-project/upload/`).
+Rules for any agent working on this repository. Read this before making changes, every session. The current project overview and setup instructions live in `README.md`.
 
 ## Project in one line
 A personal, single-user web app that turns any public X/Twitter post URL (including threads and quotes) into an editable, downloadable PNG/PDF/MP4 — with $0 cost to build or run, permanently.
@@ -9,20 +9,22 @@ A personal, single-user web app that turns any public X/Twitter post URL (includ
 These override convenience, "simpler" alternatives, and anything that seems easier to implement. If a change would violate one of these, stop and flag it instead of proceeding.
 
 - **No official X/Twitter API.** It has no free read tier. Never add an `X_BEARER_TOKEN` or call `api.x.com`/`api.twitter.com`.
-- **No server-side headless-browser rendering in production paths.** No Playwright, Puppeteer, or Remotion as an export renderer. PDF uses the native browser print pipeline; MP4 encodes client-side.
+- **No server-side headless-browser rendering in production paths.** No Playwright, Puppeteer, or Remotion as an export renderer. PDF and video encode client-side.
 - **No hosted database, Redis/KV, or paid add-on of any kind.** State is client-side (Zustand + optional `localStorage`).
 - **No accounts, teams, or billing.** Single user, no auth.
 - **Manual field entry must always work**, independent of whether any fetch succeeded. Never make the editor or export pipeline depend on a successful network call.
 
 ## Stack
-Next.js 16 (App Router) + TypeScript, Tailwind CSS 4, Zustand, Zod, Framer Motion, `html-to-image` (PNG), native `window.print()` (PDF), WebCodecs with `@ffmpeg/ffmpeg` fallback (MP4, lazy-loaded). Vercel Hobby for hosting. No other infra.
+Next.js 16 (App Router) + TypeScript, React 19, Tailwind CSS 4, Zustand, Zod, `html-to-image` (PNG), `pdf-lib` (PDF), and browser `MediaRecorder` (video). Vercel Hobby for hosting. No other infra.
 
 ## Setup & commands
 ```bash
 bun install
-bun run dev          # local dev server (auto-run by harness — do NOT invoke)
+bun run dev          # local development server
 bun run lint         # ESLint
 bun run typecheck    # tsc --noEmit
+bun test             # unit and regression tests
+bun run build        # production build
 ```
 
 Run lint + typecheck before marking any task complete.
@@ -53,14 +55,14 @@ src/store/               editor-store.ts (Zustand)
 - Calling any endpoint that requires an X/Twitter developer Bearer Token.
 - Adding Playwright/Puppeteer/Remotion as a runtime rendering dependency.
 - Introducing any hosted database, cache service, or paid API of any kind.
-- Loading the ffmpeg.wasm bundle anywhere outside the MP4 export code path.
+- Adding a server-side media transcoding or export-rendering service.
 - Skipping or weakening the manual-entry fallback when touching the fetch adapter.
 - Committing a real `.env` file. Only `.env.example` with empty placeholders.
 
 ## How to approach changes
 - Before touching architecture or multiple directories, briefly state the intended change and inspect the relevant files first.
 - Work in complete vertical slices (UI + state + logic for one feature) rather than half-wiring several features at once.
-- Follow the phase order in `tweetsnap-zero-cost-master-plan.md` Section 12. Don't build MP4 export before PNG/PDF are stable; don't wire real fetching before the static UI and state model work against fixture data.
+- Keep PNG/PDF stable when changing video export, and keep fixture/manual entry working when changing live fetching.
 - Don't rewrite working code purely to simplify it unless there's a clear, stated benefit.
 - Write or extend tests for fragile logic: URL parsing, thread/parent/quote reconstruction, best-fit calculations, export dimension math, response normalization.
 

@@ -27,7 +27,7 @@ export const THEME_TOKENS: Record<ThemeMode, ThemeTokens> = {
     accent: "#1D9BF0",
   },
   dark: {
-    bg: "#EAE6E0", // canvas always stays light/warm (card theme only affects the card)
+    bg: "#EAE6E0", // editor stage stays light; the export canvas uses cardBg
     cardBg: "#15161A",
     cardBorder: "#2F3336",
     text: "#F5F5F5",

@@ -230,7 +230,7 @@ export const FIXTURE_THREAD: PostModel = {
     {
       id: "fixture-thread-3",
       text:
-        "3/3 — Export is all client-side: html-to-image for PNG, native print pipeline for vector PDF, WebCodecs (with ffmpeg.wasm fallback) for MP4.\n\nNo server rendering, no transcoding bill.",
+        "3/3 — Export is all client-side: html-to-image for PNG, pdf-lib for PDF, and the browser's MediaRecorder for video.\n\nNo server rendering, no transcoding bill.",
       author: baseAuthor,
       metrics: { replies: 7, reposts: 22, likes: 198, views: 3_280 },
       createdAt: "2026-08-27T14:34:00.000Z",

@@ -1,7 +1,7 @@
 "use client";
 
 import type { PostModel } from "@/models/post";
-import type { EditorState } from "@/models/editor";
+import { PostModelSchema } from "@/models/post";
 import { parseTweetUrl } from "./urls";
 import { acquireFromFxTwitter } from "./fxtwitter";
 import { isAbortError } from "./http";
@@ -42,7 +42,8 @@ function cacheGet(id: string): PostModel | undefined {
   const entry = getClientCache().get(id);
   if (!entry) return undefined;
   if (Date.now() - entry.at > CLIENT_CACHE_TTL_MS) return undefined;
-  return entry.post;
+  const parsed = PostModelSchema.safeParse(entry.post);
+  return parsed.success ? parsed.data : undefined;
 }
 
 function cacheSet(id: string, post: PostModel) {
@@ -144,7 +145,11 @@ async function runFetch(
           reason: json.reason || "fetch_failed",
         };
       }
-      const post = json.post as PostModel;
+      const parsedPost = PostModelSchema.safeParse(json.post);
+      if (!parsedPost.success) {
+        return { ok: false, error: "The post provider returned invalid data.", reason: "fetch_failed" };
+      }
+      const post = parsedPost.data;
       cacheSet(id, post);
       return { ok: true, post };
     } catch (e) {
@@ -163,37 +168,5 @@ async function runFetch(
     ok: false,
     error: lastError || "Network error",
     reason: "fetch_failed",
-  };
-}
-
-export function applyPostToState(
-  state: EditorState,
-  post: PostModel
-): EditorState {
-  return {
-    ...state,
-    post,
-    content: {
-      ...state.content,
-      text: post.text,
-      displayName: post.author.name,
-      username: post.author.username,
-      avatarUrl: post.author.avatarUrl,
-      verified: post.author.verified ?? false,
-      replies: post.metrics.replies,
-      reposts: post.metrics.reposts,
-      likes: post.metrics.likes,
-      views: post.metrics.views,
-      timeLabel: new Date(post.createdAt).toLocaleTimeString("en-US", {
-        hour: "numeric",
-        minute: "2-digit",
-        hour12: true,
-      }),
-      dateLabel: new Date(post.createdAt).toLocaleDateString("en-US", {
-        year: "numeric",
-        month: "short",
-        day: "numeric",
-      }),
-    },
   };
 }

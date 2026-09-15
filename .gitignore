@@ -59,9 +59,5 @@ upload/
 download/
 scripts/trace-heart/
 
-# database files
-*.db
-*.db-journal
-
 # lock files (use bun.lock)
 package-lock.json

@@ -62,8 +62,9 @@ function toFullResImageUrl(url: string): string {
  * We keep the LONGEST candidate because the syndication endpoint sometimes
  * truncates `text` but leaves `note_tweet.text` or `full_text` intact.
  *
- * If `note_tweet` is present but `note_tweet.text` is missing, the caller
- * should scrape x.com to fetch the full text — that's a separate code path.
+ * If `note_tweet` is present but its text is missing, the result is marked as
+ * possibly truncated so the editor can warn the user without pretending the
+ * fallback is complete.
  *
  * @returns { text, source } — the text and which field it came from.
  */
@@ -385,10 +386,8 @@ function normalizeQuotedPost(raw: RawTweet): PostModel | undefined {
  *
  * Returns null if the response doesn't contain a valid tweet.
  *
- * NOTE: This function does NOT fetch the full text of note tweets from x.com.
- * The caller (route handler) must check if `note_tweet` is present but
- * `note_tweet.text` is missing, and if so, call the x.com scraper to fetch
- * the full text and overwrite `post.text` before returning to the client.
+ * The primary FxTwitter adapter normally supplies complete long-form text.
+ * This syndication fallback flags incomplete note tweets for manual review.
  */
 export function normalizeSyndication(raw: unknown): PostModel | null {
   if (!raw || typeof raw !== "object") return null;
@@ -400,7 +399,7 @@ export function normalizeSyndication(raw: unknown): PostModel | null {
   console.log(
     `[normalize] tweet ${d.id_str}: text length=${text.length}, source=${source}` +
     (d.note_tweet && !d.note_tweet.text
-      ? " (note_tweet present but .text missing — caller should scrape x.com)"
+      ? " (note_tweet text missing — result may be truncated)"
       : "")
   );
 
@@ -438,6 +437,7 @@ export function normalizeSyndication(raw: unknown): PostModel | null {
     threadPosts: [], // set by caller after thread walking
     lang: d.lang,
     source: undefined, // syndication doesn't expose the source client string reliably
+    textMayBeTruncated: !!d.note_tweet && !d.note_tweet.text && !d.full_text,
   };
 }
 

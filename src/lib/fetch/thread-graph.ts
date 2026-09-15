@@ -74,7 +74,8 @@ export function buildSameAuthorThread(
   const descendants: FxNode[] = [];
   cursor = focal;
   while (ancestors.length + descendants.length + 1 < cap) {
-    const next = (kids.get(cursor.id) ?? []).find(
+    if (!cursor) break;
+    const next: FxNode | undefined = (kids.get(cursor.id) ?? []).find(
       (n) => sameAuthor(n, focal) && !seen.has(n.id)
     );
     if (!next) break;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useRef, useMemo } from "react";
+import { useEffect, useState, useRef, useMemo, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import { Download, Sparkles, RotateCcw, Film, Clapperboard, Images } from "lucide-react";
@@ -23,6 +23,7 @@ import { exportPng } from "@/lib/rendering/to-png";
 import { exportPdf } from "@/lib/rendering/to-pdf";
 import { exportMp4 } from "@/lib/rendering/to-mp4";
 import type { MediaItem, PostModel } from "@/models/post";
+import { selectRenderedVideos } from "@/lib/editor-view";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Original-video download (MP4 format + video tweet)
@@ -98,15 +99,24 @@ const PreviewStage = dynamic(
   { ssr: false }
 );
 
+const subscribeToHydration = (notify: () => void) =>
+  useEditorStore.persist.onFinishHydration(() => notify());
+const hydrationSnapshot = () => useEditorStore.persist.hasHydrated();
+const serverHydrationSnapshot = () => false;
+
 export default function Home() {
-  const [hydrated, setHydrated] = useState(false);
+  const hydrated = useSyncExternalStore(
+    subscribeToHydration,
+    hydrationSnapshot,
+    serverHydrationSnapshot,
+  );
   const [exporting, setExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState(0);
   const [savingVideo, setSavingVideo] = useState(false);
   const [videoProgress, setVideoProgress] = useState(0);
   const [qualityUrl, setQualityUrl] = useState<string>("");
-  const [variantSizes, setVariantSizes] = useState<Record<string, number>>({});
   const state = useEditorStore((s) => s.state);
+  const fetchStatus = useEditorStore((s) => s.fetchStatus);
   const loadPostIntoEditor = useEditorStore((s) => s.loadPostIntoEditor);
   const setSourceUrl = useEditorStore((s) => s.setSourceUrl);
   const setTextSize = useEditorStore((s) => s.setTextSize);
@@ -115,8 +125,7 @@ export default function Home() {
 
   // Hydrate persisted store on mount.
   useEffect(() => {
-    useEditorStore.persist.rehydrate();
-    setHydrated(true);
+    void useEditorStore.persist.rehydrate();
   }, []);
 
   // Seed with fixture on first mount.
@@ -154,10 +163,7 @@ export default function Home() {
   // Video/GIF tweets: offer the tweet's ORIGINAL video file (full length,
   // uncropped) as the MP4 download. The styled-card animation stays available
   // as a separate "Card animation" action in the sidebar.
-  const videoMedia = useMemo(
-    () => state.post?.media?.find((m) => m.type === "video" || m.type === "gif"),
-    [state.post]
-  );
+  const videoMedia = useMemo(() => selectRenderedVideos(state)[0], [state]);
   const variantOptions = useMemo(() => buildVariantOptions(videoMedia), [videoMedia]);
 
   // "Include media" toggle — ON by default. Shown only when the loaded tweet
@@ -177,27 +183,6 @@ export default function Home() {
     return { ...state, post: stripPostMedia(state.post) };
   }, [state, includeMedia]);
 
-  // Exact file sizes for the quality labels (HEAD requests are tiny + parallel).
-  useEffect(() => {
-    let alive = true;
-    setVariantSizes({});
-    for (const o of variantOptions) {
-      fetch(o.url, { method: "HEAD", referrerPolicy: "no-referrer" })
-        .then((r) => {
-          const len = Number(r.headers.get("content-length")) || 0;
-          if (alive && r.ok && len > 0) {
-            setVariantSizes((s) => ({ ...s, [o.url]: len }));
-          }
-        })
-        .catch(() => {
-          /* label just shows the quality name */
-        });
-    }
-    return () => {
-      alive = false;
-    };
-  }, [variantOptions]);
-
   // Default quality: highest rendition ≤720p (sane for phones); falls back to
   // the highest available. The user can always switch in the sidebar.
   const defaultVideoUrl = useMemo(() => {
@@ -206,12 +191,9 @@ export default function Home() {
   }, [variantOptions]);
   const selectedVideoUrl =
     variantOptions.find((o) => o.url === qualityUrl)?.url ?? defaultVideoUrl;
-  const selectedSizeBytes = variantSizes[selectedVideoUrl];
-  const selectedHeight =
-    variantOptions.find((o) => o.url === selectedVideoUrl)?.height ?? 0;
 
   const onDownloadVideo = async () => {
-    if (!selectedVideoUrl || savingVideo || exporting) return;
+    if (!selectedVideoUrl || savingVideo || exporting || fetchStatus === "loading") return;
     setSavingVideo(true);
     setVideoProgress(0);
     toast.info("Downloading original video — full length, uncropped…");
@@ -224,19 +206,7 @@ export default function Home() {
       triggerDownload(blob, filename);
       toast.success("Video downloaded");
     } catch {
-      // Fallback: stream through our own proxy (smaller files / odd networks).
-      try {
-        const res = await fetch(
-          `/api/media-proxy?url=${encodeURIComponent(selectedVideoUrl)}`
-        );
-        if (!res.ok) throw new Error("proxy failed");
-        triggerDownload(await res.blob(), filename);
-        toast.success("Video downloaded");
-      } catch {
-        toast.error(
-          "Download failed — check your connection or pick a lower quality."
-        );
-      }
+      toast.error("Download failed — check your connection or pick a lower quality.");
     } finally {
       setSavingVideo(false);
       setVideoProgress(0);
@@ -255,6 +225,7 @@ export default function Home() {
   };
 
   const onExport = async () => {
+    if (fetchStatus === "loading") return;
     const cardEl = document.querySelector<HTMLElement>("[data-tweetsnap-card]");
     if (!cardEl) {
       toast.error("Couldn't find card to export");
@@ -268,8 +239,9 @@ export default function Home() {
         triggerDownload(blob, `tweetsnap-${Date.now()}.png`);
         toast.success("PNG downloaded");
       } else if (state.output.format === "pdf") {
-        await exportPdf(cardEl, displayState);
-        toast.success("Choose Save as PDF — turn off Headers and footers");
+        const blob = await exportPdf(cardEl, displayState);
+        triggerDownload(blob, `tweetsnap-${Date.now()}.pdf`);
+        toast.success("PDF downloaded");
       } else {
         toast.info(
           "Recording the card animation in real time — keep this tab visible until it finishes…",
@@ -303,7 +275,12 @@ export default function Home() {
   const onBestFit = async () => {
     const { shrinkToFit, computeBestFit } = await import("@/lib/rendering/best-fit");
     if (state.output.ratio === "best-fit") {
-      const bf = computeBestFit(displayState, 1200, 1200);
+      const stage = document.querySelector<HTMLElement>("[data-tweetsnap-stage]");
+      const bf = computeBestFit(
+        displayState,
+        stage?.clientWidth ?? 1200,
+        stage?.clientHeight ?? 1200,
+      );
       const fit = shrinkToFit(displayState, bf.ratioId);
       setTextSize(fit.textSize);
       setPadding(fit.padding);
@@ -337,7 +314,7 @@ export default function Home() {
   const downloadLabel =
     state.output.format === "png" ? "Download image"
       : state.output.format === "pdf" ? "Save as PDF…"
-        : "Download video";
+        : isVideoDownload ? "Download video" : "Download animation";
 
   return (
     // h-dvh instead of h-screen (100vh): on iPhone Safari 100vh is taller than
@@ -370,7 +347,7 @@ export default function Home() {
           <FormatTabs compact />
           <Button
             onClick={onPrimaryExport}
-            disabled={exporting || savingVideo}
+            disabled={exporting || savingVideo || fetchStatus === "loading"}
             size="sm"
             className="h-9 bg-foreground hover:bg-foreground/90"
           >
@@ -469,26 +446,17 @@ export default function Home() {
                     {variantOptions.map((o) => (
                       <option key={o.url} value={o.url}>
                         {o.height > 0 ? `${o.height}p` : "Original"}
-                        {variantSizes[o.url]
-                          ? ` · ${Math.round(variantSizes[o.url] / 1_000_000)} MB`
-                          : ""}
                       </option>
                     ))}
                   </select>
                 </label>
-                {selectedSizeBytes > 40_000_000 && (
-                  <p className="text-xs text-amber-600">
-                    Large file (~{Math.round(selectedSizeBytes / 1_000_000)} MB
-                    {selectedHeight > 0 ? `, ${selectedHeight}p` : ""}) — Wi-Fi recommended.
-                  </p>
-                )}
                 <p className="text-xs text-muted-foreground">
                   Prefer a standard shape? Pick 9:16, 1:1 or 4:5 under Output
                   Ratio — the card animation follows it (full video length).
                 </p>
                 <Button
                   onClick={onExport}
-                  disabled={exporting || savingVideo}
+                  disabled={exporting || savingVideo || fetchStatus === "loading"}
                   variant="outline"
                   size="sm"
                   className="h-9 w-full"
