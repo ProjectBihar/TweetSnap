@@ -13,7 +13,7 @@ export function ThreadControls() {
   const setShowQuotedPost = useEditorStore((s) => s.setShowQuotedPost);
   const post = useEditorStore((s) => s.state.post);
 
-  // Thread detection: either scraper-found descendants (threadPosts) OR
+  // Thread detection: either provider-found descendants (threadPosts) OR
   // ancestor-chain walker found parents (parentChain). Either counts as
   // "this tweet is part of a thread".
   const descendantCount = post?.threadPosts?.length ?? 0;

@@ -20,18 +20,30 @@ export type RatioConfig = {
    * If false, the card height auto-grows with content (landscape ratios).
    */
   fixedHeight: boolean;
+  /** Width of the tweet content region inside a fixed-ratio card canvas. */
+  contentWidth?: number;
+  /** Intentional empty space between the canvas and card. */
+  canvasPaddingX?: number;
+  canvasPaddingY?: number;
+};
+
+export type RatioComposition = {
+  canvasWidth: number;
+  canvasHeight?: number;
+  contentWidth: number;
+  paddingX: number;
+  paddingY: number;
 };
 
 /**
  * Output ratio presets.
  *
- * ARCHITECTURE (matching competitor's approach):
- *   - Each ratio defines its OWN card width (cardWidth).
- *   - The card ALWAYS fills the canvas — no centering, no empty space.
+ * ARCHITECTURE:
+ *   - Each ratio defines its own output canvas width and optional height.
  *   - Landscape ratios (Compact, Standard, Wide): card height auto-grows
- *     with content. No fixed height.
- *   - Portrait ratios (9:16, 1:1, 4:5): card height is fixed at cardHeight.
- *     If content overflows, the card is scaled down to fit.
+ *     with content and the card is the canvas.
+ *   - Fixed ratios (9:16, 1:1, 4:5): the canvas is the outer card surface;
+ *     its content is inset intentionally and scaled down only when it overflows.
  *   - Export = card natural dimensions × DPR (high-res).
  *
  * "best-fit" is a sentinel — it resolves to whichever concrete ratio fits
@@ -53,14 +65,17 @@ export const RATIOS: Record<Exclude<OutputRatioId, "best-fit">, RatioConfig> = {
   "9-16": {
     id: "9-16", name: "9:16", cardWidth: 720, cardHeight: 1280, hint: "Stories / Reels",
     type: "portrait", fixedHeight: true,
+    contentWidth: 600, canvasPaddingX: 60, canvasPaddingY: 88,
   },
   "1-1": {
     id: "1-1", name: "1:1", cardWidth: 720, cardHeight: 720, hint: "Social posts",
     type: "square", fixedHeight: true,
+    contentWidth: 648, canvasPaddingX: 36, canvasPaddingY: 42,
   },
   "4-5": {
     id: "4-5", name: "4:5", cardWidth: 720, cardHeight: 900, hint: "Portrait posts",
     type: "portrait", fixedHeight: true,
+    contentWidth: 628, canvasPaddingX: 46, canvasPaddingY: 52,
   },
 };
 
@@ -82,4 +97,15 @@ export function resolveRatio(id: OutputRatioId): RatioConfig {
     return RATIOS.standard;
   }
   return RATIOS[id];
+}
+
+export function getRatioComposition(id: OutputRatioId): RatioComposition {
+  const ratio = resolveRatio(id);
+  return {
+    canvasWidth: ratio.cardWidth,
+    canvasHeight: ratio.fixedHeight ? ratio.cardHeight : undefined,
+    contentWidth: ratio.contentWidth ?? ratio.cardWidth,
+    paddingX: ratio.canvasPaddingX ?? 0,
+    paddingY: ratio.canvasPaddingY ?? 0,
+  };
 }

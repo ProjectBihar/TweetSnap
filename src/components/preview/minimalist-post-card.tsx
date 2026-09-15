@@ -10,6 +10,7 @@ import { TweetText } from "./tweet-text";
 import { VerifiedBadge, CardLogo, brandingLogoColor } from "./verified-badge";
 import { PostCard } from "./post-card";
 import { getTokens, scaleTokens, CHIRP_FONT_STACK } from "@/config/tweet-tokens";
+import { resolveRenderPost, selectThreadPosts } from "@/lib/editor-view";
 
 type MinimalistProps = {
   state: EditorState;
@@ -17,6 +18,10 @@ type MinimalistProps = {
   asExportTarget?: boolean;
   cardWidth?: number;
   fillHeight?: boolean;
+  integratedCanvas?: boolean;
+  editableFocal?: boolean;
+  asThreadMember?: boolean;
+  suppressContext?: boolean;
 };
 
 function getColors(theme: "light" | "dark") {
@@ -40,7 +45,7 @@ function getColors(theme: "light" | "dark") {
  */
 export const MinimalistPostCard = forwardRef<HTMLDivElement, MinimalistProps>(
   function MinimalistPostCard(
-    { state, post, asExportTarget = false, cardWidth = 550, fillHeight = false },
+    { state, post, asExportTarget = false, cardWidth = 550, fillHeight = false, integratedCanvas = false, editableFocal, asThreadMember = false, suppressContext = false },
     ref
   ) {
     const { appearance } = state;
@@ -50,35 +55,8 @@ export const MinimalistPostCard = forwardRef<HTMLDivElement, MinimalistProps>(
     const paddingMultiplier = appearance.padding / 100;
     const tokens = scaleTokens(baseTokens, textSizeMultiplier, paddingMultiplier);
 
-    // Resolve content — use state.post as fallback when `post` prop is not passed
-    const sourcePost = post ?? state.post;
-    const c = sourcePost
-      ? {
-          text: sourcePost.text,
-          displayName: sourcePost.author.name,
-          username: sourcePost.author.username,
-          avatarUrl: sourcePost.author.avatarUrl,
-          verified: sourcePost.author.verified ?? false,
-          verifiedVariant: sourcePost.author.verifiedVariant,
-          createdAt: sourcePost.createdAt,
-          media: sourcePost.media || [],
-          quotedPost: sourcePost.quotedPost,
-          inReplyToUsername: sourcePost.inReplyToUsername,
-          parentPost: sourcePost.parentPost,
-        }
-      : {
-          text: state.content.text,
-          displayName: state.content.displayName,
-          username: state.content.username,
-          avatarUrl: state.content.avatarUrl,
-          verified: state.content.verified ?? false,
-          verifiedVariant: undefined as any,
-          createdAt: "",
-          media: state.post?.media || [],
-          quotedPost: state.post?.quotedPost,
-          inReplyToUsername: state.post?.inReplyToUsername,
-          parentPost: state.post?.parentPost,
-        };
+    const isEditableFocal = editableFocal ?? !post;
+    const c = resolveRenderPost(state, post, isEditableFocal);
 
     // Relative timestamp (e.g., "4w", "2d", "3h")
     const relativeTime = c.createdAt ? formatRelativeTime(c.createdAt) : "";
@@ -98,7 +76,7 @@ export const MinimalistPostCard = forwardRef<HTMLDivElement, MinimalistProps>(
         style={{
           background: colors.bg,
           color: colors.text,
-          borderRadius: fillHeight ? 0 : appearance.curve,
+          borderRadius: fillHeight || integratedCanvas ? 0 : appearance.curve,
           paddingLeft: tokens.spacing.cardPaddingX,
           paddingRight: tokens.spacing.cardPaddingX,
           paddingTop: tokens.spacing.cardPaddingY,
@@ -120,7 +98,7 @@ export const MinimalistPostCard = forwardRef<HTMLDivElement, MinimalistProps>(
         {/* PARENT POST — when showParentPost is enabled and a parentPost exists.
             Renders the parent tweet above the current tweet using Standard PostCard
             (parent posts always show in standard format, even in Minimalist mode). */}
-        {state.thread.showParentPost && c.parentPost && (
+        {!suppressContext && state.thread.showParentPost && c.parentPost && (
           <div style={{ marginBottom: 16, paddingBottom: 16, borderBottom: `1px solid ${colors.border}` }}>
             <PostCard state={state} post={c.parentPost} nested cardWidth={cardWidth - 40} />
           </div>
@@ -209,7 +187,7 @@ export const MinimalistPostCard = forwardRef<HTMLDivElement, MinimalistProps>(
           )}
 
           {/* Platform logo — smaller (25px), inline at the end */}
-          {appearance.brandingMode !== "none" && (
+          {!asThreadMember && appearance.brandingMode !== "none" && (
             <CardLogo
               brandingMode={appearance.brandingMode}
               color={brandingLogoColor(appearance.theme)}
@@ -272,3 +250,48 @@ export const MinimalistPostCard = forwardRef<HTMLDivElement, MinimalistProps>(
 );
 
 export default memo(MinimalistPostCard);
+
+/** Minimalist conversation renderer used for context and full-thread modes. */
+export function MinimalistThreadStack({
+  state,
+  cardWidth = 550,
+  integratedCanvas = false,
+}: {
+  state: EditorState;
+  cardWidth?: number;
+  integratedCanvas?: boolean;
+}) {
+  const posts = selectThreadPosts(state);
+  if (posts.length <= 1) {
+    return <MinimalistPostCard state={state} cardWidth={cardWidth} asExportTarget integratedCanvas={integratedCanvas} />;
+  }
+  const colors = getColors(state.appearance.theme);
+  return (
+    <div
+      style={{
+        width: cardWidth,
+        background: colors.bg,
+        borderRadius: integratedCanvas ? 0 : state.appearance.curve,
+        overflow: "hidden",
+        border: integratedCanvas ? "none" : `1px solid ${colors.border}`,
+        boxShadow: integratedCanvas ? "none" : "0 4px 24px rgba(0,0,0,0.12)",
+      }}
+    >
+      {posts.map((node, index) => (
+        <div
+          key={node.id || `minimal-thread-${index}`}
+          style={{ borderBottom: index === posts.length - 1 ? "none" : `1px solid ${colors.border}` }}
+        >
+          <MinimalistPostCard
+            state={state}
+            post={node}
+            editableFocal={node === state.post}
+            asThreadMember={node !== state.post}
+            suppressContext
+            cardWidth={cardWidth}
+          />
+        </div>
+      ))}
+    </div>
+  );
+}

@@ -1,6 +1,11 @@
 "use client";
 
 import type { EditorState } from "@/models/editor";
+import {
+  chooseRecorderMime,
+  normalizeExportDimensions,
+  recordingTimeline,
+} from "@/lib/rendering/export-math";
 
 /**
  * MP4/Video export — card-styled animation (v4: with the tweet's audio).
@@ -48,8 +53,11 @@ import type { EditorState } from "@/models/editor";
 export type Mp4Progress = (progress: number, total: number) => void;
 
 const FPS = 30;
-const REVEAL_MS = 1500; // 1.5s fade + slide reveal (unchanged visual)
+const REVEAL_MS = 1200;
+const VIDEO_INTRO_MS = 450;
+const VIDEO_OUTRO_MS = 300;
 const FALLBACK_VIDEO_MS = 10_000; // used only when the duration is unknown
+const MAX_BUFFER_OVERRUN_MS = 5 * 60_000;
 const DPR = 2; // crisp exports (matches old pixelRatio 2)
 const BITRATE_SHORT = 12_000_000; // 12 Mbps — visually lossless for card UI
 const BITRATE_LONG = 6_000_000; // long clips: halves memory, still crisp
@@ -83,14 +91,7 @@ function pickRecorder(withAudio: boolean): { mimeType: string; ext: "mp4" | "web
   const lists = withAudio
     ? [MP4_MIMES_WITH_AUDIO, WEBM_MIMES_WITH_AUDIO, MP4_MIMES, WEBM_MIMES]
     : [MP4_MIMES, WEBM_MIMES];
-  for (const list of lists) {
-    for (const m of list) {
-      if (MediaRecorder.isTypeSupported(m)) {
-        return { mimeType: m, ext: m.startsWith("video/mp4") ? "mp4" : "webm" };
-      }
-    }
-  }
-  return null;
+  return chooseRecorderMime(lists.flat(), (mime) => MediaRecorder.isTypeSupported(mime));
 }
 
 type VideoInfo = {
@@ -111,17 +112,6 @@ type VideoInfo = {
   posterImg?: HTMLImageElement;
 };
 
-/** Resolve once the element has enough metadata to be measured. */
-function waitForMetadata(el: HTMLVideoElement, capMs = 3000): Promise<void> {
-  if (el.readyState >= 1) return Promise.resolve();
-  return new Promise((resolve) => {
-    const done = () => resolve();
-    el.onloadedmetadata = done;
-    el.onerror = done;
-    setTimeout(done, capMs);
-  });
-}
-
 /**
  * Load CORS-enabled capture copies of every <video> in the clone and
  * measure their positions relative to the card. Each cloned <video> is then
@@ -136,41 +126,43 @@ async function loadCaptureVideos(
   const videoEls = Array.from(clone.querySelectorAll("video"));
   if (videoEls.length === 0) return [];
 
-  // The clone's <video> elements start loading only when appended (cloneNode
-  // copies the src). Wait for metadata so the measured boxes are the real
-  // display boxes, not the 300×150 default. Capped so a dead URL can't hang.
-  await Promise.all(videoEls.map((el) => waitForMetadata(el)));
-
   const cardRect = clone.getBoundingClientRect();
   // The clone root is fixed-position and untransformed, so rects are already
   // in card-space px (any transform lives on an inner node and is included
   // in getBoundingClientRect) — no extra scaling needed.
   const scaleX = cardWidth / (cardRect.width || 1);
 
-  const results: VideoInfo[] = [];
+  const results = await Promise.all(videoEls.map(async (videoEl): Promise<VideoInfo | null> => {
+    const rect = videoEl.getBoundingClientRect();
+    const computedFit = getComputedStyle(videoEl).objectFit;
+    const fit: "contain" | "cover" = computedFit === "cover" ? "cover" : "contain";
+    const src = videoEl.dataset.mediaSrc || videoEl.src || videoEl.querySelector("source")?.src || "";
 
-  for (const videoEl of videoEls) {
-    let src = videoEl.src || videoEl.querySelector("source")?.src || "";
-    if (!src) continue;
+    const reserveBox = () => {
+      const placeholder = document.createElement("div");
+      placeholder.style.cssText = videoEl.style.cssText;
+      placeholder.style.width = `${rect.width}px`;
+      placeholder.style.height = `${rect.height}px`;
+      placeholder.style.display = "block";
+      placeholder.style.background = getComputedStyle(videoEl).backgroundColor || "#F1EEE5";
+      videoEl.replaceWith(placeholder);
+    };
 
-    // MediaBlock normally already routes through the proxy; re-route any
-    // direct Twitter CDN URL that slipped through (Referer 403 otherwise).
-    if (!src.startsWith("/api/media-proxy") && !src.startsWith(window.location.origin)) {
-      if (/video\.twimg\.com|ton\.twimg\.com/.test(src)) {
-        src = `/api/media-proxy?url=${encodeURIComponent(src)}`;
-      }
+    if (!src) {
+      reserveBox();
+      return null;
     }
 
     const testVideo = document.createElement("video");
     testVideo.crossOrigin = "anonymous";
+    testVideo.setAttribute("referrerpolicy", "no-referrer");
     testVideo.muted = true;
     testVideo.playsInline = true;
     testVideo.preload = "auto";
 
     let canvasReady = false;
-    try {
-      await new Promise<void>((resolve) => {
-        const timeout = setTimeout(resolve, 10_000);
+    const videoReady = new Promise<void>((resolve) => {
+        const timeout = setTimeout(resolve, 6000);
         testVideo.onloadeddata = () => {
           clearTimeout(timeout);
           // Probe CORS: drawing + reading a 1px frame throws if tainted.
@@ -192,45 +184,42 @@ async function loadCaptureVideos(
           resolve(); // load failed — skip this video (poster fallback below)
         };
         testVideo.src = src;
-        // Warm playback right away while muted (muted autoplay is always
-        // allowed — no gesture needed). Buffering during the CORS probe
-        // means the element is ready the moment recording starts, and the
-        // play() call happens inside the click's activation window.
-        testVideo.play().catch(() => {});
+        testVideo.load();
       });
-    } catch {
-      /* keep canvasReady = false */
-    }
 
     // Poster fallback image (also CORS-loaded so it can be drawn).
     let posterImg: HTMLImageElement | undefined;
-    const posterSrc = videoEl.poster;
-    if (posterSrc) {
+    const posterSrc = videoEl.dataset.mediaPoster || videoEl.poster;
+    const posterReady = (async () => {
+      if (!posterSrc) return;
       const img = new Image();
       img.crossOrigin = "anonymous";
+      img.referrerPolicy = "no-referrer";
       try {
         await new Promise<void>((resolve, reject) => {
-          img.onload = () => resolve();
-          img.onerror = () => reject(new Error("poster failed"));
+          const timeout = setTimeout(() => reject(new Error("poster timed out")), 4000);
+          img.onload = () => { clearTimeout(timeout); resolve(); };
+          img.onerror = () => { clearTimeout(timeout); reject(new Error("poster failed")); };
           img.src = posterSrc;
         });
         posterImg = img;
       } catch {
         posterImg = undefined;
       }
-    }
+    })();
 
-    if (!canvasReady && !posterImg) continue; // nothing drawable — skip
+    await Promise.all([videoReady, posterReady]);
+    reserveBox();
 
-    const rect = videoEl.getBoundingClientRect();
+    if (!canvasReady && !posterImg) return null;
+
     const rawDuration = testVideo.duration;
-    const durationMs =
-      Number.isFinite(rawDuration) && rawDuration > 0 ? rawDuration * 1000 : 0;
+    const declaredDuration = Number(videoEl.dataset.mediaDurationMs) || 0;
+    const durationMs = Number.isFinite(rawDuration) && rawDuration > 0
+      ? rawDuration * 1000
+      : declaredDuration;
 
-    const computedFit = getComputedStyle(videoEl).objectFit;
-    const fit: "contain" | "cover" = computedFit === "cover" ? "cover" : "contain";
-
-    results.push({
+    return {
       el: testVideo,
       x: (rect.left - cardRect.left) * scaleX,
       y: rect.top - cardRect.top,
@@ -240,22 +229,10 @@ async function loadCaptureVideos(
       durationMs,
       canvasReady,
       posterImg,
-    });
+    };
+  }));
 
-    // Reserve the video's box in the card bitmap: replace the live element
-    // with a same-size placeholder so the layout doesn't collapse when the
-    // bitmap render strips <video> nodes. The themed background matches what
-    // MediaBlock shows behind/around the video.
-    const placeholder = document.createElement("div");
-    placeholder.style.width = `${rect.width}px`;
-    placeholder.style.height = `${rect.height}px`;
-    placeholder.style.display = "block";
-    placeholder.style.background =
-      getComputedStyle(videoEl).backgroundColor || "#F1EEE5";
-    videoEl.replaceWith(placeholder);
-  }
-
-  return results;
+  return results.filter((result): result is VideoInfo => result !== null);
 }
 
 /**
@@ -348,6 +325,7 @@ function recordCanvas(
   drawFrame: (tMs: number) => void,
   onProgress?: (fraction: number) => void,
   audioTracks: MediaStreamTrack[] = [],
+  shouldExtend?: () => boolean,
 ): Promise<Blob> {
   return new Promise<Blob>((resolve, reject) => {
     let stream: MediaStream;
@@ -391,6 +369,12 @@ function recordCanvas(
     const loop = () => {
       const t = performance.now() - t0;
       if (t >= durationMs) {
+        if (shouldExtend?.() && t < durationMs + MAX_BUFFER_OVERRUN_MS) {
+          drawFrame(t);
+          onProgress?.(0.99);
+          setTimeout(loop, 1000 / FPS);
+          return;
+        }
         drawFrame(durationMs); // final frame, fully revealed
         // Small tail so the last frame lands in the container.
         setTimeout(() => {
@@ -426,13 +410,18 @@ function createOffscreenClone(cardEl: HTMLElement): {
   cleanup: () => void;
   finalizeHeight: () => number;
 } {
-  const frame =
-    cardEl.parentElement instanceof HTMLElement &&
-    cardEl.parentElement.querySelector("[data-tweetsnap-card]") === cardEl
-      ? cardEl.parentElement
-      : cardEl;
+  const clone = cardEl.cloneNode(true) as HTMLElement;
 
-  const clone = frame.cloneNode(true) as HTMLElement;
+  // The live card already established every video's layout. Preserve the
+  // source as data, then prevent cloned <video> elements from issuing a
+  // second media request merely to measure themselves.
+  clone.querySelectorAll("video").forEach((video) => {
+    video.dataset.mediaSrc ||= video.src || video.querySelector("source")?.src || "";
+    video.dataset.mediaPoster ||= video.poster || "";
+    video.removeAttribute("src");
+    video.querySelectorAll("source").forEach((source) => source.removeAttribute("src"));
+    video.preload = "none";
+  });
 
   clone.style.position = "fixed";
   clone.style.left = "-99999px";
@@ -441,16 +430,16 @@ function createOffscreenClone(cardEl: HTMLElement): {
   clone.style.opacity = "1";
   clone.style.margin = "0";
   clone.style.zIndex = "-1";
+  clone.style.width = `${Math.max(1, Math.round(cardEl.offsetWidth))}px`;
+  clone.style.height = `${Math.max(1, Math.round(cardEl.offsetHeight))}px`;
+  clone.style.overflow = getComputedStyle(cardEl).overflow;
   document.body.appendChild(clone);
 
-  const width = Math.max(1, Math.round(clone.offsetWidth));
-  // Portrait frames carry an explicit px height (the ratio canvas).
-  const explicitHeight = /^\d+(\.\d+)?px$/.test(clone.style.height);
+  const width = normalizeExportDimensions(clone.offsetWidth, 1).width;
+  const sourceHeight = Math.max(1, Math.round(cardEl.offsetHeight));
 
   const finalizeHeight = () => {
-    const height = explicitHeight
-      ? Math.max(1, Math.round(clone.offsetHeight))
-      : Math.max(1, Math.ceil(clone.scrollHeight || clone.offsetHeight));
+    const height = normalizeExportDimensions(width, sourceHeight).height;
     clone.style.height = `${height}px`;
     clone.style.overflow = "hidden";
     return height;
@@ -538,13 +527,17 @@ export async function exportMp4(
     // Video tweet: record the FULL clip in real time (element audio routed
     // through Web Audio, never through the speakers) over the static card.
     // The output keeps the exact Output Ratio of the card frame.
-    const durationMs = Math.max(...videos.map((v) => v.durationMs), 0) || FALLBACK_VIDEO_MS;
-    const bitrate = durationMs > LONG_CLIP_MS ? BITRATE_LONG : BITRATE_SHORT;
+    const timeline = recordingTimeline(
+      videos.map((video) => video.durationMs),
+      { fallbackMs: FALLBACK_VIDEO_MS, introMs: VIDEO_INTRO_MS, outroMs: VIDEO_OUTRO_MS },
+    );
+    const bitrate = timeline.mediaMs > LONG_CLIP_MS ? BITRATE_LONG : BITRATE_SHORT;
 
     // ── Audio capture (v4) ──────────────────────────────────────────────
     // Route each capture video's sound into a recording-only destination.
-    // Elements keep playing muted until their routing is live, then unmute —
-    // from that moment the audio flows into the graph only, not out loud.
+    // Keep capture elements muted until play() has succeeded. Muted playback is
+    // allowed even after the asynchronous export setup has consumed the click
+    // gesture; routed elements can then be unmuted into the recording graph.
     const routed = new Set<HTMLVideoElement>();
     if (audioCtx) {
       try {
@@ -581,36 +574,65 @@ export async function exportMp4(
         try {
           v.el.pause();
           v.el.currentTime = 0;
-          await v.el.play();
-          // Unmute ONLY when this element's audio is routed into the Web
-          // Audio graph — otherwise the sound would leak out loud.
-          if (routed.has(v.el)) v.el.muted = false;
-        } catch {
-          /* autoplay guard — poster frame still draws */
-        }
+          v.el.muted = true;
+        } catch { /* poster frame still draws */ }
       }
     }
 
-    const drawPlayback = () => {
-      paintBase();
+    let playbackStarted = false;
+    const startPlayback = () => {
+      if (playbackStarted) return;
+      playbackStarted = true;
+      for (const video of videos) {
+        if (!video.canvasReady) continue;
+        void video.el.play()
+          .then(() => {
+            if (routed.has(video.el)) video.el.muted = false;
+          })
+          .catch(() => {});
+      }
+    };
+
+    const drawMedia = (postersOnly = false) => {
       for (const v of videos) {
         const box = { x: v.x, y: v.y, w: v.w, h: v.h };
-        if (v.canvasReady && v.el.readyState >= 2) {
+        if (!postersOnly && v.canvasReady && v.el.readyState >= 2) {
           try {
             drawFitted(ctx, v.el, box, v.fit, DPR);
             continue;
-          } catch {
-            /* fall through to poster */
-          }
+          } catch { /* fall through to poster */ }
         }
         if (v.posterImg) drawFitted(ctx, v.posterImg, box, v.fit, DPR);
       }
     };
 
+    const drawPlayback = (tMs: number) => {
+      if (tMs < timeline.introMs) {
+        const reveal = Math.max(0, Math.min(1, tMs / timeline.introMs));
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.save();
+        ctx.globalAlpha = Math.min(1, reveal * 1.5);
+        ctx.translate(0, (1 - reveal) * 18 * DPR);
+        ctx.drawImage(bg, 0, 0, canvas.width, canvas.height);
+        drawMedia(true);
+        ctx.restore();
+        return;
+      }
+
+      startPlayback();
+      paintBase();
+      drawMedia();
+    };
+
     const blob = await recordCanvas(
-      canvas, useRecorder.mimeType, durationMs, bitrate, drawPlayback,
+      canvas, useRecorder.mimeType, timeline.totalMs, bitrate, drawPlayback,
       (f) => onProgress?.(30 + Math.round(f * 65), 100),
-      audioRecorder ? audioTracks : []
+      audioRecorder ? audioTracks : [],
+      () => videos.some((video) =>
+        video.canvasReady && !video.el.ended && !video.el.paused &&
+        (video.durationMs === 0 || video.el.currentTime * 1000 + 80 < video.durationMs)
+      ),
     );
     onProgress?.(100, 100);
     return { blob, mime: useRecorder.mimeType.split(";")[0], ext: useRecorder.ext };

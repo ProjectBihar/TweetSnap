@@ -116,8 +116,10 @@ export function SourceInput() {
       </div>
 
       {status === "ok" && (
-        <div className="text-xs text-emerald-600 dark:text-emerald-400">
-          Loaded — fields below are editable.
+        <div className={`text-xs ${state.post?.textMayBeTruncated ? "text-amber-700" : "text-emerald-600"}`}>
+          {state.post?.textMayBeTruncated
+            ? "Loaded, but this long post may be shortened by the fallback provider — check the editable text below."
+            : "Loaded — fields below are editable."}
         </div>
       )}
       {status === "error" && (

@@ -93,8 +93,7 @@ const userSchema = z.object({
 
 const noteTweetSchema = z.object({
   id: z.string().optional(),
-  // The syndication endpoint sometimes returns note_tweet with only {id}
-  // (no text). In that case, the scraper must fetch the full text from x.com.
+  // The syndication endpoint sometimes returns note_tweet with only {id}.
   text: z.string().optional(),
   entities: z.any().optional(),
   richtype: z.number().optional(),
@@ -111,7 +110,7 @@ const editControlSchema = z.object({
 // Main tweet schema — permissive
 // ─────────────────────────────────────────────────────────────────────────────
 
-export const rawTweetSchema = z.object({
+const rawTweetBaseSchema = z.object({
   __typename: z.string().optional(),
   id_str: z.string().optional(),
   text: z.string().optional().default(""),
@@ -158,9 +157,6 @@ export const rawTweetSchema = z.object({
     .optional(),
   video: z.any().optional(),
 
-  // Nested tweets
-  quoted_tweet: z.lazy(() => rawTweetSchema).optional(),
-  parent: z.lazy(() => rawTweetSchema).optional(),
   self_thread: z
     .object({
       id_str: z.string().optional(),
@@ -174,7 +170,17 @@ export const rawTweetSchema = z.object({
   // This is critical for an unofficial endpoint that may add fields.
 }).passthrough();
 
-export type RawTweet = z.infer<typeof rawTweetSchema>;
+export interface RawTweet extends z.infer<typeof rawTweetBaseSchema> {
+  quoted_tweet?: RawTweet;
+  parent?: RawTweet;
+}
+
+export const rawTweetSchema: z.ZodType<RawTweet> = z.lazy(() =>
+  rawTweetBaseSchema.extend({
+    quoted_tweet: rawTweetSchema.optional(),
+    parent: rawTweetSchema.optional(),
+  }),
+);
 
 /**
  * Parse a raw syndication response. Returns null if the response is not a
@@ -183,18 +189,14 @@ export type RawTweet = z.infer<typeof rawTweetSchema>;
 export function parseRawTweet(raw: unknown): RawTweet | null {
   if (!raw || typeof raw !== "object") return null;
   // Check for tombstone / empty responses.
-  const r = raw as any;
+  const r = raw as Record<string, unknown>;
   if (r.__typename === "TweetTombstone") return null;
   if (Object.keys(r).length === 0) return null;
   // Use safeParse — never throw on missing fields.
   const result = rawTweetSchema.safeParse(raw);
   if (!result.success) {
-    // Log the parse error but don't crash — return what we can.
-    console.warn(
-      "[parseRawTweet] schema parse failed, using raw:",
-      result.error.issues.slice(0, 3)
-    );
-    return raw as RawTweet;
+    console.warn("[parseRawTweet] rejected invalid response:", result.error.issues.slice(0, 3));
+    return null;
   }
   return result.data;
 }

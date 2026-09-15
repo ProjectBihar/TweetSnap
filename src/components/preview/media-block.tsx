@@ -25,6 +25,9 @@ function VideoMedia({
   scale,
   placeholderBg,
   placeholderColor,
+  mediaWidth,
+  mediaHeight,
+  duration,
   onFullyFailed,
 }: {
   src: string;
@@ -34,6 +37,9 @@ function VideoMedia({
   scale: number;
   placeholderBg: string;
   placeholderColor: string;
+  mediaWidth?: number;
+  mediaHeight?: number;
+  duration?: number;
   onFullyFailed: () => void;
 }) {
   const [status, setStatus] = useState<"loading" | "ready" | "failed">("loading");
@@ -91,21 +97,21 @@ function VideoMedia({
     return null;
   }
 
-  // Route video through our proxy to bypass Twitter CDN's Referer restriction.
-  // video.twimg.com returns 403 when Referer is from non-Twitter domains.
-  // Images from pbs.twimg.com work fine without proxy.
-  const proxiedSrc = src.startsWith("http")
-    ? `/api/media-proxy?url=${encodeURIComponent(src)}`
-    : src;
-
   return (
     <video
       ref={videoRef}
-      src={proxiedSrc}
+      src={src}
       poster={poster}
+      crossOrigin="anonymous"
+      preload="metadata"
+      data-tweetsnap-video
+      data-media-src={src}
+      data-media-poster={poster || undefined}
+      data-media-duration-ms={duration ? Math.round(duration * 1000) : undefined}
+      {...({ referrerPolicy: "no-referrer" } as Record<string, string>)}
       controls={type === "video"}
       autoPlay={type === "gif"}
-      loop
+      loop={type === "gif"}
       muted
       playsInline
       onLoadedData={handleLoadedData}
@@ -115,6 +121,7 @@ function VideoMedia({
         height: isSingle ? "auto" : "100%",
         maxHeight: isSingle ? Math.round(506 * scale) : undefined,
         objectFit: isSingle ? "contain" : "cover",
+        ...(mediaWidth && mediaHeight ? { aspectRatio: `${mediaWidth} / ${mediaHeight}` } : {}),
         display: "block",
         background: placeholderBg, // show dark bg while loading
       }}
@@ -268,6 +275,9 @@ function MediaBlockBase({ media, theme, scale = 1, borderRadius = 16 }: Props) {
                 scale={scale}
                 placeholderBg={placeholderBg}
                 placeholderColor={placeholderColor}
+                mediaWidth={m.width}
+                mediaHeight={m.height}
+                duration={m.duration}
                 onFullyFailed={() => setErrored((p) => ({ ...p, [m.url + idx]: true }))}
               />
             ) : (
@@ -275,6 +285,7 @@ function MediaBlockBase({ media, theme, scale = 1, borderRadius = 16 }: Props) {
                 src={m.url}
                 alt={m.alt || "post media"}
                 crossOrigin="anonymous"
+                referrerPolicy="no-referrer"
                 loading="lazy"
                 onError={() => setErrored((p) => ({ ...p, [m.url + idx]: true }))}
                 style={imgStyle}

@@ -117,6 +117,7 @@ export const PostModelSchema: z.ZodType<PostModel> = z.lazy(() =>
     lang: z.string().optional(),
     /** Source client (e.g. "Twitter Web App"). */
     source: z.string().optional(),
+    textMayBeTruncated: z.boolean().optional(),
   })
 );
 
@@ -156,4 +157,6 @@ export type PostModel = {
   threadRootId?: string;
   lang?: string;
   source?: string;
+  /** True when an unofficial fallback exposed only a shortened long-form post. */
+  textMayBeTruncated?: boolean;
 };

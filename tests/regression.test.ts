@@ -52,7 +52,7 @@ results.push(
     assert("post exists", !!post),
     assert("text is not empty", (post?.text?.length ?? 0) > 0),
     assert(
-      "text is the longest candidate (may be truncated — scraper fills it)",
+      "text is the longest available fallback candidate",
       (post?.text?.length ?? 0) >= 200,
       `text length: ${post?.text?.length}`
     ),
@@ -63,6 +63,7 @@ results.push(
         return !!raw.note_tweet;
       })()
     ),
+    assert("possibly truncated fallback is marked", post?.textMayBeTruncated === true),
   ])
 );
 

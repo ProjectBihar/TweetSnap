@@ -59,12 +59,18 @@ async function fillMissingParents(
   return extra;
 }
 
-function quotePost(raw?: FxStatus): PostModel | undefined {
-  if (!raw) return undefined;
+export function normalizeFxQuote(
+  raw?: FxStatus,
+  depth = 0,
+  seen = new Set<string>(),
+): PostModel | undefined {
+  if (!raw || depth >= 4) return undefined;
   const node = fxStatusToNode(raw);
-  if (!node) return undefined;
-  // Quotes are a single nested card — do not unroll their threads here.
-  return nodeToPost(node, undefined);
+  if (!node || seen.has(node.id)) return undefined;
+  seen.add(node.id);
+  // Quote payloads have the same media/quote shape as the focal status.
+  // Preserve that tree recursively, while keeping thread expansion disabled.
+  return nodeToPost(node, normalizeFxQuote(node.quoted, depth + 1, seen));
 }
 
 /**
@@ -99,5 +105,5 @@ export async function acquireFromFxTwitter(
     }
   }
 
-  return assembleThreadPost(focal, extraNodes, quotePost);
+  return assembleThreadPost(focal, extraNodes, normalizeFxQuote);
 }

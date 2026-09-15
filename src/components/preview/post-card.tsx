@@ -1,6 +1,6 @@
 "use client";
 
-import { forwardRef, memo } from "react";
+import { forwardRef, memo, type ReactElement, type Ref } from "react";
 import type { EditorState } from "@/models/editor";
 import type { PostModel } from "@/models/post";
 import { formatTimeLabel, formatDateLabel, formatCount, formatRelativeTime } from "@/lib/sanitize";
@@ -10,6 +10,7 @@ import { TweetText } from "./tweet-text";
 import { VerifiedBadge, CardLogo, brandingLogoColor } from "./verified-badge";
 import { TwitterIcons } from "./twitter-icons";
 import { getTokens, scaleTokens, CHIRP_FONT_STACK } from "@/config/tweet-tokens";
+import { resolveRenderPost, selectThreadPosts } from "@/lib/editor-view";
 
 type CardProps = {
   state: EditorState;
@@ -23,10 +24,15 @@ type CardProps = {
   /** When true, the card fills the full canvas height (portrait mode).
    *  Removes border/shadow (card = canvas) and centers content vertically. */
   fillHeight?: boolean;
+  /** Treat the outer post as part of a fixed-ratio canvas.
+   *  Removes the floating-card edge while leaving nested quoted posts intact. */
+  integratedCanvas?: boolean;
   /** When true, this card is rendered as a non-focal member of a ThreadStack.
    *  Suppresses the platform branding logo (only the focal card gets it).
    *  Used by ThreadStack for ancestor and descendant cards. */
   asThreadMember?: boolean;
+  /** Apply the manual editor fields to this card. Defaults to true only when no post prop is supplied. */
+  editableFocal?: boolean;
 };
 
 function getColors(theme: "light" | "dark") {
@@ -35,32 +41,10 @@ function getColors(theme: "light" | "dark") {
     : { bg: "#FFFFFF", text: "#0F1419", textMuted: "#536471", border: "#EFF3F4", nestedBorder: "#CFD9DE", accent: "#0F1419", birdBlue: "#1D9BF0", quotedBg: "#F7F9F9", time: "#536471" };
 }
 
-function resolveContent(state: EditorState, post: PostModel | null | undefined) {
-  if (post) {
-    return {
-      text: post.text, displayName: post.author.name, username: post.author.username,
-      avatarUrl: post.author.avatarUrl, verified: post.author.verified ?? false,
-      verifiedVariant: post.author.verifiedVariant, metrics: post.metrics,
-      createdAt: post.createdAt, media: post.media || [], quotedPost: post.quotedPost,
-      inReplyToUsername: post.inReplyToUsername, lang: post.lang, source: post.source, card: post.card,
-      parentPost: post.parentPost,
-    };
-  }
-  const c = state.content;
-  return {
-    text: c.text, displayName: c.displayName, username: c.username,
-    avatarUrl: c.avatarUrl, verified: c.verified ?? false, verifiedVariant: undefined,
-    metrics: { replies: c.replies, reposts: c.reposts, likes: c.likes, views: c.views },
-    createdAt: "", media: state.post?.media || [], quotedPost: state.post?.quotedPost,
-    inReplyToUsername: undefined, lang: undefined, source: undefined, card: state.post?.card,
-    parentPost: state.post?.parentPost,
-  };
-}
-
-export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
-  { state, post, asExportTarget = false, depth = 0, nested = false, cardWidth = 550, fillHeight = false, asThreadMember = false },
-  ref
-) {
+function PostCardComponent(
+  { state, post, asExportTarget = false, depth = 0, nested = false, cardWidth = 550, fillHeight = false, integratedCanvas = false, asThreadMember = false, editableFocal }: CardProps,
+  ref: Ref<HTMLDivElement>,
+): ReactElement {
   const { appearance, thread } = state;
   const colors = getColors(appearance.theme);
   const variant = nested ? "quoted" : "parent";
@@ -68,9 +52,10 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
   const textSizeMultiplier = appearance.textSize / 15;
   const paddingMultiplier = appearance.padding / 100;
   const tokens = scaleTokens(baseTokens, textSizeMultiplier, paddingMultiplier);
-  const c = resolveContent(state, post);
-  const mainTimeLabel = post ? formatTimeLabel(c.createdAt) : state.content.timeLabel;
-  const mainDateLabel = post ? formatDateLabel(c.createdAt) : state.content.dateLabel;
+  const isEditableFocal = editableFocal ?? !post;
+  const c = resolveRenderPost(state, post, isEditableFocal);
+  const mainTimeLabel = isEditableFocal ? state.content.timeLabel : formatTimeLabel(c.createdAt);
+  const mainDateLabel = isEditableFocal ? state.content.dateLabel : formatDateLabel(c.createdAt);
   const quotedDateLabel = c.createdAt ? formatDateLabel(c.createdAt) : "";
 
   return (
@@ -79,7 +64,7 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
       style={{
         background: nested ? colors.quotedBg : colors.bg,
         color: colors.text,
-        borderRadius: nested ? tokens.card.nestedBorderRadius : appearance.curve,
+        borderRadius: nested ? tokens.card.nestedBorderRadius : integratedCanvas ? 0 : appearance.curve,
         paddingLeft: tokens.spacing.cardPaddingX,
         paddingRight: tokens.spacing.cardPaddingX,
         paddingTop: tokens.spacing.cardPaddingY,
@@ -96,10 +81,10 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
         fontFamily: CHIRP_FONT_STACK,
         // Portrait mode: card IS the canvas — no border, no shadow.
         // Landscape mode: card has subtle border + shadow.
-        boxShadow: fillHeight && !nested
+        boxShadow: (fillHeight || integratedCanvas) && !nested
           ? "none"
           : nested ? "none" : asExportTarget ? "0 4px 24px rgba(0,0,0,0.12)" : "0 1px 3px rgba(0,0,0,0.06), 0 1px 2px rgba(0,0,0,0.04)",
-        border: fillHeight && !nested ? "none" : `1px solid ${nested ? colors.nestedBorder : colors.border}`,
+        border: (fillHeight || integratedCanvas) && !nested ? "none" : `1px solid ${nested ? colors.nestedBorder : colors.border}`,
         position: "relative",
       }}
     >
@@ -307,7 +292,9 @@ export const PostCard = forwardRef<HTMLDivElement, CardProps>(function PostCard(
       )}
     </div>
   );
-});
+}
+
+export const PostCard = forwardRef<HTMLDivElement, CardProps>(PostCardComponent);
 
 /**
  * One post in a conversation thread — X / TwitterSnaps timeline layout:
@@ -328,21 +315,11 @@ function ThreadItem({
   isLast: boolean;
   tokens: ReturnType<typeof scaleTokens>;
   colors: ReturnType<typeof getColors>;
-}) {
+}): ReactElement {
   const { appearance, thread } = state;
   const avatarSize = tokens.avatar.size;
-  const displayName = isFocal && state.content.displayName ? state.content.displayName : node.author.name;
-  const username = isFocal && state.content.username ? state.content.username : node.author.username;
-  const avatarUrl = isFocal && state.content.avatarUrl ? state.content.avatarUrl : node.author.avatarUrl;
-  const text = isFocal && state.content.text ? state.content.text : node.text;
-  const metrics = isFocal
-    ? {
-        replies: state.content.replies ?? node.metrics.replies,
-        reposts: state.content.reposts ?? node.metrics.reposts,
-        likes: state.content.likes ?? node.metrics.likes,
-        views: state.content.views ?? node.metrics.views,
-      }
-    : node.metrics;
+  const content = resolveRenderPost(state, node, isFocal);
+  const { displayName, username, avatarUrl, text, metrics } = content;
 
   return (
     <div
@@ -378,8 +355,8 @@ function ThreadItem({
             name: displayName,
             username,
             avatarUrl,
-            verified: node.author.verified,
-            verifiedVariant: node.author.verifiedVariant,
+            verified: content.verified,
+            verifiedVariant: content.verifiedVariant,
           }}
           theme={appearance.theme}
           customSize={avatarSize}
@@ -411,11 +388,11 @@ function ThreadItem({
           >
             {displayName || "Display Name"}
           </span>
-          {node.author.verified && (
+          {content.verified && (
             <span style={{ flexShrink: 0, display: "inline-flex", alignItems: "center", position: "relative", top: 1 }}>
               <VerifiedBadge
                 size={tokens.icons.verifiedBadgeSize}
-                variant={node.author.verifiedVariant || "blue"}
+                variant={content.verifiedVariant || "blue"}
               />
             </span>
           )}
@@ -450,19 +427,19 @@ function ThreadItem({
           </div>
         ) : null}
 
-        {node.media.length > 0 && (
+        {content.media.length > 0 && (
           <div style={{ marginTop: tokens.spacing.mediaTopMargin }}>
             <MediaBlock
-              media={node.media}
+              media={content.media}
               theme={appearance.theme}
               borderRadius={tokens.card.mediaBorderRadius}
             />
           </div>
         )}
 
-        {thread.showQuotedPost && node.quotedPost && (
+        {thread.showQuotedPost && content.quotedPost && (
           <div style={{ marginTop: tokens.spacing.quoteTopMargin }}>
-            <PostCard state={state} post={node.quotedPost} nested />
+            <PostCard state={state} post={content.quotedPost} nested />
           </div>
         )}
 
@@ -518,29 +495,20 @@ export function ThreadStack({
   state,
   ref,
   cardWidth = 550,
+  integratedCanvas = false,
 }: {
   state: EditorState;
-  ref?: React.Ref<HTMLDivElement>;
+  ref?: Ref<HTMLDivElement>;
   cardWidth?: number;
+  integratedCanvas?: boolean;
 }) {
   const post = state.post;
   if (!post) return null;
 
-  const ancestors = post.parentChain ?? [];
-  const descendants = post.threadPosts ?? [];
-
-  let renderSet: PostModel[];
-  if (state.thread.mode === "full-thread") {
-    renderSet = [...ancestors, post, ...descendants];
-  } else if (state.thread.showParentPost && ancestors.length > 0) {
-    const contextAncestors = ancestors.slice(Math.max(0, ancestors.length - 3));
-    renderSet = [...contextAncestors, post];
-  } else {
-    renderSet = [post];
-  }
+  const renderSet = selectThreadPosts(state);
 
   if (renderSet.length === 1) {
-    return <PostCard ref={ref} state={state} asExportTarget cardWidth={cardWidth} />;
+    return <PostCard ref={ref} state={state} asExportTarget cardWidth={cardWidth} integratedCanvas={integratedCanvas} />;
   }
 
   const colors = getColors(state.appearance.theme);
@@ -561,10 +529,10 @@ export function ThreadStack({
         height: "auto",
         background: colors.bg,
         color: colors.text,
-        borderRadius: state.appearance.curve,
+        borderRadius: integratedCanvas ? 0 : state.appearance.curve,
         overflow: "hidden",
-        border: `1px solid ${colors.border}`,
-        boxShadow: "0 4px 24px rgba(0,0,0,0.12)",
+        border: integratedCanvas ? "none" : `1px solid ${colors.border}`,
+        boxShadow: integratedCanvas ? "none" : "0 4px 24px rgba(0,0,0,0.12)",
         position: "relative",
         paddingLeft: tokens.spacing.cardPaddingX,
         paddingRight: tokens.spacing.cardPaddingX,
