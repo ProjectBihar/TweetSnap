@@ -24,6 +24,7 @@ import { exportPdf } from "@/lib/rendering/to-pdf";
 import { exportMp4 } from "@/lib/rendering/to-mp4";
 import type { MediaItem, PostModel } from "@/models/post";
 import { selectRenderedVideos } from "@/lib/editor-view";
+import { extractTweetUrl, parseTweetUrl } from "@/lib/fetch/urls";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Original-video download (MP4 format + video tweet)
@@ -145,11 +146,15 @@ export default function Home() {
     }
   }, [hydrated, loadPostIntoEditor]);
 
-  // Auto-fetch from ?url=<tweet-url> query param (for testing + shareable links).
+  // Auto-fetch from a shareable link or an installed-PWA share target. Some
+  // apps provide a URL field; others put the post URL inside shared text.
   useEffect(() => {
     if (!hydrated) return;
     const params = new URLSearchParams(window.location.search);
-    const url = params.get("url");
+    const directUrl = params.get("url")?.trim() ?? "";
+    const url = parseTweetUrl(directUrl).ok
+      ? directUrl
+      : extractTweetUrl(params.get("text") ?? "");
     if (url) {
       setSourceUrl(url);
     }
@@ -319,7 +324,15 @@ export default function Home() {
   return (
     // h-dvh instead of h-screen (100vh): on iPhone Safari 100vh is taller than
     // the visible area, pushing bottom controls behind the browser toolbar.
-    <div className="h-dvh flex flex-col bg-[#EAE6E0] overflow-hidden">
+    <div
+      className="h-dvh flex flex-col bg-[#EAE6E0] overflow-hidden"
+      style={{
+        paddingTop: "env(safe-area-inset-top)",
+        paddingRight: "env(safe-area-inset-right)",
+        paddingBottom: "env(safe-area-inset-bottom)",
+        paddingLeft: "env(safe-area-inset-left)",
+      }}
+    >
       {/* Header — fixed top */}
       <header className="h-14 border-b border-border bg-white flex-shrink-0 flex items-center justify-between px-4 sm:px-6">
         {/* Left: brand */}

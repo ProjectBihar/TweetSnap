@@ -1,4 +1,5 @@
 # Completed
+- [x] Upgrade the PWA with safe background updates, offline shell caching, share-target support, bounded runtime caching, and installed-app safe areas.
 - [x] Make fixed-ratio exports one seamless card surface instead of a floating rounded card on a matching canvas.
 
 - Unified manual focal-post edits across Standard, Minimalist, and thread rendering.

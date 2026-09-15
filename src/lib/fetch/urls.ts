@@ -53,3 +53,18 @@ export function parseTweetUrl(input: string): UrlParseResult {
 
   return { ok: true, postId, username };
 }
+
+/** Find the first usable X/Twitter post URL inside text shared by another app. */
+export function extractTweetUrl(input: string): string | null {
+  const candidates = (input || "").match(/(?:https?:\/\/)?(?:www\.|mobile\.)?(?:x\.com|twitter\.com)\/[^\s<>"']+/gi) ?? [];
+
+  for (const raw of candidates) {
+    const candidate = raw
+      .replace(/[\])}>.,!;:'"]+$/g, "")
+      .replace(/^http:\/\//i, "https://");
+    const normalized = /^https?:\/\//i.test(candidate) ? candidate : `https://${candidate}`;
+    if (parseTweetUrl(normalized).ok) return normalized;
+  }
+
+  return null;
+}
