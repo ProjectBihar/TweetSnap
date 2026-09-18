@@ -91,6 +91,34 @@ results.push(assert("parentChain oldest first", assembled.parentChain?.[0]?.id =
 results.push(assert("threadPosts next", assembled.threadPosts[0]?.id === "102"));
 results.push(assert("root id", assembled.threadRootId === "100"));
 
+const replyParent = fxStatusToNode(
+  status({
+    id: "200",
+    text: "parent post",
+    created_timestamp: 2000,
+    author: { id: "3", screen_name: "noah", name: "Noah" },
+  })
+)!;
+const crossAuthorReply = fxStatusToNode(
+  status({
+    id: "201",
+    text: "reply post",
+    created_timestamp: 2001,
+    replying_to: { status: "200" },
+    author: { id: "4", screen_name: "projectbihar", name: "Project Bihar" },
+  })
+)!;
+const replyWithContext = assembleThreadPost(crossAuthorReply, [replyParent], () => undefined);
+results.push(
+  assert(
+    "cross-author reply keeps parent context",
+    replyWithContext.parentChain?.map((n) => n.id).join() === "200"
+  )
+);
+results.push(
+  assert("cross-author parent is rendered", replyWithContext.parentPost?.author.username === "noah")
+);
+
 const quoted = fxStatusToNode(
   status({
     id: "50",
