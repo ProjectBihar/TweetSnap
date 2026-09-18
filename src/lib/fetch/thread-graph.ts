@@ -64,7 +64,11 @@ export function buildSameAuthorThread(
   let cursor: FxNode | undefined = focal;
   while (cursor?.inReplyToId && ancestors.length + 1 < cap) {
     const parent = nodes.get(cursor.inReplyToId);
-    if (!parent || !sameAuthor(parent, focal) || seen.has(parent.id)) break;
+    // Ancestors are reply context, so their authors may differ from the
+    // focal post's author. Keep walking the verified reply-to path; the
+    // same-author restriction belongs only to descendant thread expansion,
+    // where it prevents unrelated replies from being included.
+    if (!parent || seen.has(parent.id)) break;
     ancestors.push(parent);
     seen.add(parent.id);
     cursor = parent;
