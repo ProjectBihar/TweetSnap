@@ -1,4 +1,5 @@
 # Completed
+- [x] Match X.com body typography by setting `TweetText` `letterSpacing` to `normal`.
 - [x] Expand Edit details to support tweet-by-tweet thread editing (parents, main, descendants) and quoted-post editing in both Full and Compact modes.
 - [x] Add Full vs Compact display mode for quoted posts (short 280-char preview with media, alongside full quoted post).
 - [x] Extract FxTwitter link preview cards (`card` cover image, title, domain), render X-style cover link cards across Standard/Minimalist/Thread views, strip trailing card URLs, and fix URL duplication in `TweetText`.

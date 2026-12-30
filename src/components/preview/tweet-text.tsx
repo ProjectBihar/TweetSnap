@@ -200,7 +200,7 @@ function TweetTextBase({
         fontSize,
         fontWeight,
         lineHeight: typeof lineHeight === "number" && lineHeight > 3 ? `${lineHeight}px` : lineHeight,
-        letterSpacing: "-0.01em",
+        letterSpacing: "normal",
         whiteSpace: "pre-wrap",
         wordBreak: "break-word",
         overflowWrap: "anywhere",
