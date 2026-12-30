@@ -5,6 +5,7 @@ import type { EditorState } from "@/models/editor";
 import type { PostModel } from "@/models/post";
 import { formatRelativeTime } from "@/lib/sanitize";
 import { Avatar } from "./author-row";
+import { LinkCard } from "./link-card";
 import { MediaBlock } from "./media-block";
 import { TweetText } from "./tweet-text";
 import { VerifiedBadge, CardLogo, brandingLogoColor } from "./verified-badge";
@@ -223,6 +224,17 @@ export const MinimalistPostCard = forwardRef<HTMLDivElement, MinimalistProps>(
             </div>
           );
         })()}
+
+        {/* LINK CARD — cover preview for shared links */}
+        {c.card && (
+          <div style={{ marginTop: tokens.spacing.mediaTopMargin }}>
+            <LinkCard
+              card={c.card}
+              theme={appearance.theme}
+              borderRadius={tokens.card.mediaBorderRadius}
+            />
+          </div>
+        )}
 
         {/* "Replying to" indicator — same as Standard */}
         {c.inReplyToUsername && (

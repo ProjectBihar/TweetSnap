@@ -20,6 +20,7 @@ export type FxStatus = {
   author?: unknown;
   media?: unknown;
   quote?: unknown;
+  card?: unknown;
 };
 
 export type FxEnvelope = {
@@ -243,6 +244,54 @@ export function normalizeFxMetrics(raw: FxStatus): Metrics {
   };
 }
 
+function cleanDomain(domain?: string, fallbackUrl?: string): string | undefined {
+  const raw = domain?.trim();
+  if (raw) return raw.replace(/^www\./i, "");
+  if (fallbackUrl) {
+    try {
+      return new URL(fallbackUrl).hostname.replace(/^www\./i, "");
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+export function normalizeFxCard(raw: FxStatus): PostModel["card"] | undefined {
+  const card = asRecord(raw.card);
+  if (Object.keys(card).length === 0) return undefined;
+
+  const url = asString(card.url) ?? "";
+  const title = asString(card.title) ?? "";
+  const description = asString(card.description);
+  const imageObj = asRecord(card.image);
+  const imageUrl =
+    asString(imageObj.url) ??
+    asString(card.image) ??
+    asString(card.thumbnail_url);
+  const siteName = cleanDomain(asString(card.domain) ?? asString(card.site_name), url);
+
+  if (!title && !description && !imageUrl) return undefined;
+  return {
+    url,
+    title,
+    description,
+    imageUrl,
+    siteName,
+  };
+}
+
+function stripTrailingCardUrl(text: string, cardUrl?: string): string {
+  if (!text || !cardUrl) return text;
+  const trimmed = text.trimEnd();
+  const normalizedTarget = cardUrl.replace(/\/+$/, "");
+  const match = /(https?:\/\/[^\s]+)$/.exec(trimmed);
+  if (!match) return text;
+  const trailing = match[1].replace(/\/+$/, "");
+  if (trailing.toLowerCase() !== normalizedTarget.toLowerCase()) return text;
+  return trimmed.slice(0, match.index).trimEnd();
+}
+
 /** Intermediate node used by the thread graph (ids + authors, no nested thread). */
 export type FxNode = {
   id: string;
@@ -251,6 +300,7 @@ export type FxNode = {
   metrics: Metrics;
   createdAt: string;
   media: MediaItem[];
+  card?: PostModel["card"];
   inReplyToId?: string;
   inReplyToUsername?: string;
   quoted?: FxStatus;
@@ -262,10 +312,11 @@ export function fxStatusToNode(raw: FxStatus, fallbackHandle?: string): FxNode |
   if (asString(raw.type) === "tombstone") return null;
   const id = asString(raw.id);
   const author = normalizeFxAuthor(raw.author, fallbackHandle);
-  const text = asString(raw.text) ?? "";
+  const card = normalizeFxCard(raw);
+  const text = stripTrailingCardUrl(asString(raw.text) ?? "", card?.url);
   const media = normalizeFxMedia(raw);
   if (!id) return null;
-  if (!text && media.length === 0) return null;
+  if (!text && media.length === 0 && !card) return null;
   if (!author.username) return null;
   return {
     id,
@@ -274,6 +325,7 @@ export function fxStatusToNode(raw: FxStatus, fallbackHandle?: string): FxNode |
     metrics: normalizeFxMetrics(raw),
     createdAt: createdAtIso(raw),
     media,
+    card,
     inReplyToId: replyToIdOf(raw),
     inReplyToUsername: replyToHandle(raw),
     quoted: raw.quote && typeof raw.quote === "object" ? (raw.quote as FxStatus) : undefined,
@@ -290,6 +342,7 @@ export function nodeToPost(node: FxNode, quotedPost?: PostModel): PostModel {
     metrics: node.metrics,
     createdAt: node.createdAt,
     media: node.media,
+    card: node.card,
     inReplyToId: node.inReplyToId,
     inReplyToUsername: node.inReplyToUsername,
     quotedPost,

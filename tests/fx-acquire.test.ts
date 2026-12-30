@@ -146,6 +146,60 @@ results.push(assert("quote attached", withQuote.quotedPost?.id === "40"));
 const tombstone = fxStatusToNode({ type: "tombstone", id: "1", text: "gone" });
 results.push(assert("tombstone dropped", tombstone === null));
 
+const withCardNode = fxStatusToNode(
+  status({
+    id: "2138188436813336694",
+    text: "Raniganj coalfields have an old, terrible name.\nhttps://www.theindiaforum.in/society/lights-homes-are-being-powered-dead-bodies-indias-poorest",
+    card: {
+      url: "https://www.theindiaforum.in/society/lights-homes-are-being-powered-dead-bodies-indias-poorest",
+      title: "The Lights in Homes are being Powered by the Dead Bodies of India's Poorest",
+      description: "Article summary",
+      domain: "www.theindiaforum.in",
+      image: {
+        width: 600,
+        height: 314,
+        url: "https://pbs.twimg.com/card_img/2138136627151060992/BnGhP65r?format=jpg&name=600x314",
+      },
+    },
+  })
+)!;
+const withCardPost = assembleThreadPost(withCardNode, [], () => undefined);
+results.push(assert("card extracted from FxTwitter status", !!withCardPost.card));
+results.push(
+  assert(
+    "card cover image preserved",
+    withCardPost.card?.imageUrl ===
+      "https://pbs.twimg.com/card_img/2138136627151060992/BnGhP65r?format=jpg&name=600x314"
+  )
+);
+results.push(
+  assert("card domain strips www.", withCardPost.card?.siteName === "theindiaforum.in")
+);
+results.push(
+  assert(
+    "trailing card URL stripped from tweet text",
+    withCardPost.text === "Raniganj coalfields have an old, terrible name."
+  )
+);
+
+const inlineUrlNode = fxStatusToNode(
+  status({
+    id: "2138188436813336695",
+    text: "Read https://www.theindiaforum.in/society/lights-homes-are-being-powered-dead-bodies-indias-poorest for details.",
+    card: {
+      url: "https://www.theindiaforum.in/society/lights-homes-are-being-powered-dead-bodies-indias-poorest",
+      title: "Article title",
+      domain: "www.theindiaforum.in",
+    },
+  })
+)!;
+results.push(
+  assert(
+    "inline card URL kept in tweet text",
+    inlineUrlNode.text.includes("https://www.theindiaforum.in/society/lights-homes-are-being-powered-dead-bodies-indias-poorest")
+  )
+);
+
 let pass = 0;
 let fail = 0;
 console.log("\nFx acquire tests");

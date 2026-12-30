@@ -1,4 +1,5 @@
 # Completed
+- [x] Extract FxTwitter link preview cards (`card` cover image, title, domain), render X-style cover link cards across Standard/Minimalist/Thread views, strip trailing card URLs, and fix URL duplication in `TweetText`.
 - [x] Upgrade the PWA with safe background updates, offline shell caching, share-target support, bounded runtime caching, and installed-app safe areas.
 - [x] Make fixed-ratio exports one seamless card surface instead of a floating rounded card on a matching canvas.
 

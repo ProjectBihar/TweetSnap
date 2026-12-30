@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MinimalistPostCard, MinimalistThreadStack } from "../src/components/preview/minimalist-post-card";
 import { PostCard, ThreadStack } from "../src/components/preview/post-card";
+import { parseTweetSegments } from "../src/components/preview/tweet-text";
 import { resolveRenderPost, selectThreadPosts } from "../src/lib/editor-view";
 import { editorState, post } from "./test-helpers";
 
@@ -71,4 +72,43 @@ test("fixed-ratio cards merge into the canvas while quoted cards remain nested",
   assert.match(minimalist, /^<div style="[^"]*border-radius:0/);
   assert.match(minimalist, /Quoted post/);
   assert.match(minimalist, /border:1px solid #CFD9DE/);
+});
+
+test("parseTweetSegments does not duplicate URLs", () => {
+  const segments = parseTweetSegments("Read https://www.theindiaforum.in/society/test now");
+  assert.deepEqual(segments, [
+    { kind: "text", value: "Read " },
+    {
+      kind: "url",
+      value: "https://www.theindiaforum.in/society/test",
+      url: "https://www.theindiaforum.in/society/test",
+      display: "theindiaforum.in/society/test",
+    },
+    { kind: "text", value: " now" },
+  ]);
+});
+
+test("link preview cover cards render across Standard, Minimalist, and Thread views", () => {
+  const focal = post("2", "Raniganj coalfields");
+  focal.card = {
+    url: "https://www.theindiaforum.in/society/lights",
+    title: "The Lights in Homes",
+    siteName: "theindiaforum.in",
+    imageUrl: "https://pbs.twimg.com/card_img/123/img?format=jpg&name=600x314",
+  };
+  focal.parentChain = [post("1", "Context")];
+  focal.isThread = true;
+  const state = editorState(focal);
+  state.thread.mode = "full-thread";
+
+  for (const markup of [
+    renderToStaticMarkup(<PostCard state={state} />),
+    renderToStaticMarkup(<MinimalistPostCard state={state} />),
+    renderToStaticMarkup(<ThreadStack state={state} />),
+  ]) {
+    assert.match(markup, /data-tweetsnap-link-card/);
+    assert.match(markup, /pbs\.twimg\.com\/card_img\/123\/img/);
+    assert.match(markup, /The Lights in Homes/);
+    assert.match(markup, /From theindiaforum\.in/);
+  }
 });

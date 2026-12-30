@@ -88,6 +88,7 @@ function stripPostMedia(p: PostModel): PostModel {
   return {
     ...p,
     media: [],
+    card: undefined,
     quotedPost: p.quotedPost ? stripPostMedia(p.quotedPost) : undefined,
     parentPost: p.parentPost ? stripPostMedia(p.parentPost) : undefined,
     parentChain: p.parentChain?.map(stripPostMedia),
@@ -178,6 +179,7 @@ export default function Home() {
   const postHasMedia = useMemo(() => {
     const has = (p?: PostModel | null): boolean =>
       !!p && ((p.media?.length ?? 0) > 0
+        || !!p.card?.imageUrl
         || has(p.quotedPost)
         || (p.parentChain ?? []).some(has)
         || (p.threadPosts ?? []).some(has));

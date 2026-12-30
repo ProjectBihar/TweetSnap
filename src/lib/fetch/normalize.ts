@@ -118,6 +118,22 @@ function stripMediaUrls(text: string, raw: RawTweet): string {
     }
   }
 
+  // Trailing link-card URL — X hides it from the body because the card shows it.
+  const card = normalizeCard(raw);
+  if (card && raw.entities?.urls?.length) {
+    const trimmedText = text.trimEnd();
+    const cardUrlNorm = (card.url || "").replace(/\/+$/, "").toLowerCase();
+    for (const u of raw.entities.urls) {
+      const candidates = [u.url, u.expanded_url].filter((s): s is string => !!s);
+      const matchesCard =
+        (cardUrlNorm && candidates.some((c) => c.replace(/\/+$/, "").toLowerCase() === cardUrlNorm)) ||
+        (raw.entities.urls.length === 1 && !!u.url && trimmedText.endsWith(u.url));
+      if (matchesCard && u.url && trimmedText.endsWith(u.url)) {
+        urlsToRemove.push(u.url);
+      }
+    }
+  }
+
   if (urlsToRemove.length === 0) return text;
 
   // Remove each t.co URL from the text.

@@ -41,8 +41,9 @@ function findAll(text: string, re: RegExp, kind: TextSegment["kind"]): Match[] {
   let m: RegExpExecArray | null;
   while ((m = re.exec(text)) !== null) {
     const fullMatch = m[0];
-    const leadingSpace = m[1] || ""; // (^|\s) group
-    const body = m[2] || fullMatch;
+    const hasPrefixGroup = m.length > 2;
+    const leadingSpace = hasPrefixGroup ? (m[1] || "") : ""; // (^|\s) group
+    const body = hasPrefixGroup ? m[2] : (m[1] || fullMatch);
     if (!body) continue;
     const matchStart = m.index + leadingSpace.length;
     const matchEnd = matchStart + body.length;

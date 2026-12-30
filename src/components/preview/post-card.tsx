@@ -5,6 +5,7 @@ import type { EditorState } from "@/models/editor";
 import type { PostModel } from "@/models/post";
 import { formatTimeLabel, formatDateLabel, formatCount, formatRelativeTime } from "@/lib/sanitize";
 import { Avatar } from "./author-row";
+import { LinkCard } from "./link-card";
 import { MediaBlock } from "./media-block";
 import { TweetText } from "./tweet-text";
 import { VerifiedBadge, CardLogo, brandingLogoColor } from "./verified-badge";
@@ -243,20 +244,9 @@ function PostCardComponent(
 
       {/* Link card */}
       {c.card && !nested && (
-        <a href={c.card.url} target="_blank" rel="noopener noreferrer" style={{
-          display: "block", marginTop: tokens.spacing.mediaTopMargin,
-          border: `1px solid ${colors.border}`, borderRadius: tokens.card.mediaBorderRadius,
-          overflow: "hidden", background: colors.quotedBg, textDecoration: "none", color: "inherit",
-        }}>
-          {c.card.imageUrl && (
-            <img src={c.card.imageUrl} alt={c.card.title} crossOrigin="anonymous" style={{ width: "100%", maxHeight: 280, objectFit: "cover", display: "block" }} />
-          )}
-          <div style={{ padding: 10 }}>
-            {c.card.siteName && <div style={{ color: colors.textMuted, fontSize: 11, marginBottom: 3 }}>{c.card.siteName}</div>}
-            <div style={{ color: colors.text, fontSize: 13, fontWeight: 600, marginBottom: 3 }}>{c.card.title}</div>
-            {c.card.description && <div style={{ color: colors.textMuted, fontSize: 12, lineHeight: 1.4 }}>{c.card.description}</div>}
-          </div>
-        </a>
+        <div style={{ marginTop: tokens.spacing.mediaTopMargin }}>
+          <LinkCard card={c.card} theme={appearance.theme} borderRadius={tokens.card.mediaBorderRadius} />
+        </div>
       )}
 
       {/* FOOTER — parent only: reply, repost, like icons + timestamp + views
@@ -431,6 +421,16 @@ function ThreadItem({
           <div style={{ marginTop: tokens.spacing.mediaTopMargin }}>
             <MediaBlock
               media={content.media}
+              theme={appearance.theme}
+              borderRadius={tokens.card.mediaBorderRadius}
+            />
+          </div>
+        )}
+
+        {content.card && (
+          <div style={{ marginTop: tokens.spacing.mediaTopMargin }}>
+            <LinkCard
+              card={content.card}
               theme={appearance.theme}
               borderRadius={tokens.card.mediaBorderRadius}
             />
