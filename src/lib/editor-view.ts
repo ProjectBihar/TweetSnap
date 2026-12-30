@@ -17,6 +17,8 @@ export type RenderPostContent = {
   source?: string;
   card?: PostModel["card"];
   parentPost?: PostModel;
+  customDateLabel?: string;
+  customTimeLabel?: string;
 };
 
 /** Resolve card content while preserving deliberate empty manual edits. */
@@ -52,6 +54,8 @@ export function resolveRenderPost(
       source: source?.source,
       card: source?.card,
       parentPost: source?.parentPost,
+      customDateLabel: source?.customDateLabel,
+      customTimeLabel: source?.customTimeLabel,
     };
   }
 
@@ -72,6 +76,8 @@ export function resolveRenderPost(
       source: source.source,
       card: source.card,
       parentPost: source.parentPost,
+      customDateLabel: source.customDateLabel,
+      customTimeLabel: source.customTimeLabel,
     };
   }
 

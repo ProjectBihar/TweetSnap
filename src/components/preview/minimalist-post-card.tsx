@@ -60,7 +60,12 @@ export const MinimalistPostCard = forwardRef<HTMLDivElement, MinimalistProps>(
     const c = resolveRenderPost(state, post, isEditableFocal);
 
     // Relative timestamp (e.g., "4w", "2d", "3h")
-    const relativeTime = c.createdAt ? formatRelativeTime(c.createdAt) : "";
+    const relativeTime =
+      c.customTimeLabel !== undefined
+        ? c.customTimeLabel
+        : c.createdAt
+          ? formatRelativeTime(c.createdAt)
+          : "";
 
     // Minimalist-specific sizes (smaller than Standard)
     const avatarSize = Math.round(32 * Math.min(textSizeMultiplier, 1.2));

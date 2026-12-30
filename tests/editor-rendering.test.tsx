@@ -5,6 +5,7 @@ import { MinimalistPostCard, MinimalistThreadStack } from "../src/components/pre
 import { PostCard, ThreadStack } from "../src/components/preview/post-card";
 import { parseTweetSegments } from "../src/components/preview/tweet-text";
 import { resolveRenderPost, selectThreadPosts, truncateQuotedText } from "../src/lib/editor-view";
+import { useEditorStore } from "../src/store/editor-store";
 import { editorState, post } from "./test-helpers";
 
 test("manual focal edits override fetched content in Standard and Minimalist", () => {
@@ -145,4 +146,59 @@ test("compact quoted post mode truncates long quoted text while keeping quoted m
     assert.doesNotMatch(markup, /May 1968 in Paris/);
     assert.match(markup, /quoted-photo\.jpg/);
   }
+});
+
+test("store supports editing thread tweets individually and editing quoted posts in full and compact modes", () => {
+  const ancestor = post("1", "Original parent");
+  const quoted = post("99", "Original quoted text");
+  const focal = post("2", "Original focal");
+  focal.quotedPost = quoted;
+  focal.parentChain = [ancestor];
+  focal.parentPost = ancestor;
+  focal.threadPosts = [post("3", "Original descendant")];
+  focal.isThread = true;
+
+  const store = useEditorStore.getState();
+  store.resetEditor();
+  store.loadPostIntoEditor(focal);
+  store.setThreadMode("full-thread");
+
+  store.updateThreadPost(
+    { kind: "ancestor", index: 0 },
+    { text: "Edited parent", displayName: "Parent Author", customTimeLabel: "3h" },
+  );
+  store.updateThreadPost(
+    { kind: "descendant", index: 0 },
+    { text: "Edited descendant", username: "reply_user" },
+  );
+  store.updateQuotedPost(
+    { kind: "focal" },
+    {
+      text: "Edited quoted text",
+      displayName: "Quoted Author",
+      username: "quoted_handle",
+      customDateLabel: "Jan 1, 2027",
+    },
+  );
+
+  const nextState = useEditorStore.getState().state;
+  assert.equal(nextState.post?.parentPost?.text, "Edited parent");
+  assert.equal(nextState.post?.threadPosts[0]?.author.username, "reply_user");
+  assert.equal(nextState.post?.quotedPost?.text, "Edited quoted text");
+
+  const fullMarkup = renderToStaticMarkup(<ThreadStack state={nextState} />);
+  assert.match(fullMarkup, /Edited parent/);
+  assert.match(fullMarkup, /Parent Author/);
+  assert.match(fullMarkup, /3h/);
+  assert.match(fullMarkup, /Edited descendant/);
+  assert.match(fullMarkup, /@reply_user/);
+  assert.match(fullMarkup, /Edited quoted text/);
+  assert.match(fullMarkup, /Quoted Author/);
+  assert.match(fullMarkup, /Jan 1, 2027/);
+
+  useEditorStore.getState().setQuotedPostDisplay("compact");
+  const compactMarkup = renderToStaticMarkup(<PostCard state={useEditorStore.getState().state} />);
+  assert.match(compactMarkup, /data-tweetsnap-quoted-mode="compact"/);
+  assert.match(compactMarkup, /Edited quoted text/);
+  assert.match(compactMarkup, /Quoted Author/);
 });

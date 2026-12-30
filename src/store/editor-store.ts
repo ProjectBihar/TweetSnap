@@ -29,6 +29,80 @@ const serverStorage: StateStorage = {
  * persisted, to avoid stale cache across sessions).
  */
 
+export type PostEditTarget =
+  | { kind: "focal" }
+  | { kind: "ancestor"; index: number }
+  | { kind: "descendant"; index: number };
+
+export type PostPatch = {
+  text?: string;
+  displayName?: string;
+  username?: string;
+  avatarUrl?: string;
+  verified?: boolean;
+  replies?: number | undefined;
+  reposts?: number | undefined;
+  likes?: number | undefined;
+  views?: number | undefined;
+  customDateLabel?: string;
+  customTimeLabel?: string;
+};
+
+function applyPostPatch(post: PostModel, patch: PostPatch): PostModel {
+  const nextAuthor = { ...post.author };
+  if ("displayName" in patch) nextAuthor.name = patch.displayName ?? "";
+  if ("username" in patch) nextAuthor.username = patch.username ?? "";
+  if ("avatarUrl" in patch) nextAuthor.avatarUrl = patch.avatarUrl || undefined;
+  if ("verified" in patch) {
+    nextAuthor.verified = !!patch.verified;
+    if (!patch.verified) nextAuthor.verifiedVariant = undefined;
+  }
+
+  const nextMetrics = { ...post.metrics };
+  if ("replies" in patch) nextMetrics.replies = patch.replies;
+  if ("reposts" in patch) nextMetrics.reposts = patch.reposts;
+  if ("likes" in patch) nextMetrics.likes = patch.likes;
+  if ("views" in patch) nextMetrics.views = patch.views;
+
+  return {
+    ...post,
+    text: "text" in patch ? (patch.text ?? "") : post.text,
+    author: nextAuthor,
+    metrics: nextMetrics,
+    customDateLabel: "customDateLabel" in patch ? patch.customDateLabel : post.customDateLabel,
+    customTimeLabel: "customTimeLabel" in patch ? patch.customTimeLabel : post.customTimeLabel,
+  };
+}
+
+function updatePostAtTarget(
+  focal: PostModel,
+  target: PostEditTarget,
+  updater: (post: PostModel) => PostModel,
+): PostModel {
+  if (target.kind === "focal") {
+    return updater(focal);
+  }
+  if (target.kind === "ancestor") {
+    const chain = focal.parentChain ?? [];
+    if (target.index < 0 || target.index >= chain.length) return focal;
+    const nextChain = chain.map((item, idx) => (idx === target.index ? updater(item) : item));
+    return {
+      ...focal,
+      parentChain: nextChain,
+      parentPost: nextChain[nextChain.length - 1],
+    };
+  }
+  const descendants = focal.threadPosts ?? [];
+  if (target.index < 0 || target.index >= descendants.length) return focal;
+  const nextDescendants = descendants.map((item, idx) =>
+    idx === target.index ? updater(item) : item,
+  );
+  return {
+    ...focal,
+    threadPosts: nextDescendants,
+  };
+}
+
 type Store = {
   state: EditorState;
   // Bulk setters
@@ -61,6 +135,9 @@ type Store = {
   setShowParentMedia: (b: boolean) => void;
   setShowQuotedPost: (b: boolean) => void;
   setQuotedPostDisplay: (m: QuotedPostDisplay) => void;
+  // Granular thread & quoted-post editing
+  updateThreadPost: (target: PostEditTarget, patch: PostPatch) => void;
+  updateQuotedPost: (target: PostEditTarget, patch: PostPatch) => void;
   fetchStatus: "idle" | "loading" | "ok" | "error";
   setFetchStatus: (s: "idle" | "loading" | "ok" | "error") => void;
 };
@@ -203,6 +280,54 @@ export const useEditorStore = create<Store>()(
         set((s) => ({ state: { ...s.state, thread: { ...s.state.thread, showQuotedPost } } })),
       setQuotedPostDisplay: (quotedPostDisplay) =>
         set((s) => ({ state: { ...s.state, thread: { ...s.state.thread, quotedPostDisplay } } })),
+
+      updateThreadPost: (target, patch) =>
+        set((s) => {
+          if (target.kind === "focal") {
+            const nextContent = { ...s.state.content };
+            if ("text" in patch) nextContent.text = patch.text ?? "";
+            if ("displayName" in patch) nextContent.displayName = patch.displayName ?? "";
+            if ("username" in patch) nextContent.username = patch.username ?? "";
+            if ("avatarUrl" in patch) nextContent.avatarUrl = patch.avatarUrl || undefined;
+            if ("verified" in patch) nextContent.verified = !!patch.verified;
+            if ("replies" in patch) nextContent.replies = patch.replies;
+            if ("reposts" in patch) nextContent.reposts = patch.reposts;
+            if ("likes" in patch) nextContent.likes = patch.likes;
+            if ("views" in patch) nextContent.views = patch.views;
+            const nextPost = s.state.post ? applyPostPatch(s.state.post, patch) : null;
+            return {
+              state: {
+                ...s.state,
+                post: nextPost,
+                content: nextContent,
+              },
+            };
+          }
+          if (!s.state.post) return s;
+          return {
+            state: {
+              ...s.state,
+              post: updatePostAtTarget(s.state.post, target, (item) => applyPostPatch(item, patch)),
+            },
+          };
+        }),
+
+      updateQuotedPost: (target, patch) =>
+        set((s) => {
+          if (!s.state.post) return s;
+          return {
+            state: {
+              ...s.state,
+              post: updatePostAtTarget(s.state.post, target, (item) => {
+                if (!item.quotedPost) return item;
+                return {
+                  ...item,
+                  quotedPost: applyPostPatch(item.quotedPost, patch),
+                };
+              }),
+            },
+          };
+        }),
     }),
     {
       name: "tweetsnap-editor",

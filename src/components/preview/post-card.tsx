@@ -59,7 +59,12 @@ function PostCardComponent(
   const displayText = isCompactQuote ? truncateQuotedText(c.text) : c.text;
   const mainTimeLabel = isEditableFocal ? state.content.timeLabel : formatTimeLabel(c.createdAt);
   const mainDateLabel = isEditableFocal ? state.content.dateLabel : formatDateLabel(c.createdAt);
-  const quotedDateLabel = c.createdAt ? formatDateLabel(c.createdAt) : "";
+  const quotedDateLabel =
+    c.customDateLabel !== undefined
+      ? c.customDateLabel
+      : c.createdAt
+        ? formatDateLabel(c.createdAt)
+        : "";
 
   return (
     <div
@@ -472,7 +477,9 @@ function ThreadItem({
           </span>
           <span style={{ color: colors.textMuted, flexShrink: 0 }}>·</span>
           <span style={{ color: colors.textMuted, flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>
-            {formatRelativeTime(node.createdAt) || formatTimeLabel(node.createdAt)}
+            {content.customTimeLabel !== undefined
+              ? content.customTimeLabel
+              : formatRelativeTime(node.createdAt) || formatTimeLabel(node.createdAt)}
           </span>
         </div>
 

@@ -118,6 +118,8 @@ export const PostModelSchema: z.ZodType<PostModel> = z.lazy(() =>
     /** Source client (e.g. "Twitter Web App"). */
     source: z.string().optional(),
     textMayBeTruncated: z.boolean().optional(),
+    customDateLabel: z.string().optional(),
+    customTimeLabel: z.string().optional(),
   })
 );
 
@@ -159,4 +161,8 @@ export type PostModel = {
   source?: string;
   /** True when an unofficial fallback exposed only a shortened long-form post. */
   textMayBeTruncated?: boolean;
+  /** Optional manual override for date display (e.g. quoted post date). */
+  customDateLabel?: string;
+  /** Optional manual override for relative/time display in threads/minimalist. */
+  customTimeLabel?: string;
 };
