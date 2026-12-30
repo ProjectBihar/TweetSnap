@@ -3,7 +3,7 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import type { StateStorage } from "zustand/middleware";
-import type { EditorState, OutputRatioId, ExportFormat } from "@/models/editor";
+import type { EditorState, OutputRatioId, ExportFormat, QuotedPostDisplay } from "@/models/editor";
 import { BrandingMode } from "@/models/editor";
 import { DEFAULT_EDITOR_STATE } from "@/models/editor";
 import type { PostModel } from "@/models/post";
@@ -60,6 +60,7 @@ type Store = {
   setShowParentPost: (b: boolean) => void;
   setShowParentMedia: (b: boolean) => void;
   setShowQuotedPost: (b: boolean) => void;
+  setQuotedPostDisplay: (m: QuotedPostDisplay) => void;
   fetchStatus: "idle" | "loading" | "ok" | "error";
   setFetchStatus: (s: "idle" | "loading" | "ok" | "error") => void;
 };
@@ -200,6 +201,8 @@ export const useEditorStore = create<Store>()(
         set((s) => ({ state: { ...s.state, thread: { ...s.state.thread, showParentMedia } } })),
       setShowQuotedPost: (showQuotedPost) =>
         set((s) => ({ state: { ...s.state, thread: { ...s.state.thread, showQuotedPost } } })),
+      setQuotedPostDisplay: (quotedPostDisplay) =>
+        set((s) => ({ state: { ...s.state, thread: { ...s.state.thread, quotedPostDisplay } } })),
     }),
     {
       name: "tweetsnap-editor",
@@ -231,6 +234,9 @@ export const useEditorStore = create<Store>()(
                 : BrandingMode.X_LOGO;
             delete app.logoStyle;
           }
+        }
+        if (persisted?.state?.thread && !persisted.state.thread.quotedPostDisplay) {
+          persisted.state.thread.quotedPostDisplay = "full";
         }
         return persisted;
       },

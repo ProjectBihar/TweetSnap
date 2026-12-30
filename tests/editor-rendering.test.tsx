@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MinimalistPostCard, MinimalistThreadStack } from "../src/components/preview/minimalist-post-card";
 import { PostCard, ThreadStack } from "../src/components/preview/post-card";
 import { parseTweetSegments } from "../src/components/preview/tweet-text";
-import { resolveRenderPost, selectThreadPosts } from "../src/lib/editor-view";
+import { resolveRenderPost, selectThreadPosts, truncateQuotedText } from "../src/lib/editor-view";
 import { editorState, post } from "./test-helpers";
 
 test("manual focal edits override fetched content in Standard and Minimalist", () => {
@@ -110,5 +110,39 @@ test("link preview cover cards render across Standard, Minimalist, and Thread vi
     assert.match(markup, /pbs\.twimg\.com\/card_img\/123\/img/);
     assert.match(markup, /The Lights in Homes/);
     assert.match(markup, /From theindiaforum\.in/);
+  }
+});
+
+test("compact quoted post mode truncates long quoted text while keeping quoted media", () => {
+  const longQuoteText =
+    "In 1979, Communist secret police threw an English philosopher down a flight of stairs in Prague for giving a secret lecture. He responded by learning Czech and building an underground university behind the Iron Curtain.\n\nHis name was Sir Roger Scruton (1944 to 2020), one of the sharpest conservative thinkers of the modern era. Raised by a left-wing teacher in England, his awakening came in May 1968 in Paris.";
+  const shortened = truncateQuotedText(longQuoteText);
+  assert.ok(shortened.length <= 281);
+  assert.ok(shortened.endsWith("…"));
+  assert.doesNotMatch(shortened, /May 1968 in Paris/);
+  assert.equal(truncateQuotedText("Short quote"), "Short quote");
+
+  const quoted = post("1", longQuoteText);
+  quoted.media = [{ type: "image", url: "https://pbs.twimg.com/media/quoted-photo.jpg" }];
+  const focal = post("2", "My own recent account of Scruton's achievements.");
+  focal.quotedPost = quoted;
+
+  const fullState = editorState(focal);
+  fullState.thread.quotedPostDisplay = "full";
+  const fullMarkup = renderToStaticMarkup(<PostCard state={fullState} />);
+  assert.match(fullMarkup, /data-tweetsnap-quoted-mode="full"/);
+  assert.match(fullMarkup, /May 1968 in Paris/);
+  assert.match(fullMarkup, /quoted-photo\.jpg/);
+
+  const compactState = editorState(focal);
+  compactState.thread.quotedPostDisplay = "compact";
+  for (const markup of [
+    renderToStaticMarkup(<PostCard state={compactState} />),
+    renderToStaticMarkup(<MinimalistPostCard state={compactState} />),
+  ]) {
+    assert.match(markup, /data-tweetsnap-quoted-mode="compact"/);
+    assert.match(markup, /In 1979, Communist secret police/);
+    assert.doesNotMatch(markup, /May 1968 in Paris/);
+    assert.match(markup, /quoted-photo\.jpg/);
   }
 });

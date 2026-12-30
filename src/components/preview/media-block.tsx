@@ -158,12 +158,12 @@ function MediaBlockBase({ media, theme, scale = 1, borderRadius = 16 }: Props) {
 
   const placeholderBg = theme === "dark" ? "#1F2026" : "#F1EEE5";
   const placeholderColor = theme === "dark" ? "#71767B" : "#536471";
+  const frameBorder = theme === "dark" ? "rgba(255,255,255,0.08)" : "rgba(15,20,25,0.08)";
 
   let gridTemplateColumns: string;
   let gridTemplateRows: string;
   let cellSpans: Record<number, React.CSSProperties> = {};
   let cellHeight: string | number;
-  const maxContainH = Math.round(506 * scale);
 
   if (isSingle) {
     gridTemplateColumns = "1fr";
@@ -189,7 +189,6 @@ function MediaBlockBase({ media, theme, scale = 1, borderRadius = 16 }: Props) {
   return (
     <div
       style={{
-        marginTop: 12,
         display: "grid",
         gridTemplateColumns,
         gridTemplateRows,
@@ -197,6 +196,7 @@ function MediaBlockBase({ media, theme, scale = 1, borderRadius = 16 }: Props) {
         alignItems: isTwoUp ? "start" : undefined,
         borderRadius,
         overflow: "hidden",
+        border: `1px solid ${frameBorder}`,
       }}
     >
       {media.slice(0, 4).map((m, idx) => {
@@ -209,8 +209,6 @@ function MediaBlockBase({ media, theme, scale = 1, borderRadius = 16 }: Props) {
           ? {
               width: "100%",
               height: "auto",
-              maxHeight: maxContainH,
-              objectFit: "contain",
               display: "block",
               ...(m.width && m.height ? { aspectRatio: `${m.width} / ${m.height}` } : {}),
             }
@@ -229,7 +227,7 @@ function MediaBlockBase({ media, theme, scale = 1, borderRadius = 16 }: Props) {
           minHeight: 0,
           width: "100%",
           overflow: "hidden",
-          background: placeholderBg,
+          background: isVideo || isErrored ? placeholderBg : "transparent",
         };
 
         if (isErrored) {

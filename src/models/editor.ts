@@ -38,6 +38,8 @@ export type StylePreset = "standard" | "minimalist";
 
 export type ThreadMode = "this-post" | "full-thread";
 
+export type QuotedPostDisplay = "full" | "compact";
+
 /**
  * The full editor state. Designed to be JSON-serializable so that future
  * niceties (saved presets, shareable config via URL query) remain cheap.
@@ -79,6 +81,7 @@ export type EditorState = {
     showParentPost: boolean;
     showParentMedia: boolean;
     showQuotedPost: boolean;
+    quotedPostDisplay: QuotedPostDisplay;
   };
 };
 
@@ -115,5 +118,6 @@ export const DEFAULT_EDITOR_STATE: EditorState = {
     showParentPost: false,
     showParentMedia: false,
     showQuotedPost: true,
+    quotedPostDisplay: "full",
   },
 };

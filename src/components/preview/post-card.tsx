@@ -11,7 +11,7 @@ import { TweetText } from "./tweet-text";
 import { VerifiedBadge, CardLogo, brandingLogoColor } from "./verified-badge";
 import { TwitterIcons } from "./twitter-icons";
 import { getTokens, scaleTokens, CHIRP_FONT_STACK } from "@/config/tweet-tokens";
-import { resolveRenderPost, selectThreadPosts } from "@/lib/editor-view";
+import { resolveRenderPost, selectThreadPosts, truncateQuotedText } from "@/lib/editor-view";
 
 type CardProps = {
   state: EditorState;
@@ -55,6 +55,8 @@ function PostCardComponent(
   const tokens = scaleTokens(baseTokens, textSizeMultiplier, paddingMultiplier);
   const isEditableFocal = editableFocal ?? !post;
   const c = resolveRenderPost(state, post, isEditableFocal);
+  const isCompactQuote = nested && (thread.quotedPostDisplay ?? "full") === "compact";
+  const displayText = isCompactQuote ? truncateQuotedText(c.text) : c.text;
   const mainTimeLabel = isEditableFocal ? state.content.timeLabel : formatTimeLabel(c.createdAt);
   const mainDateLabel = isEditableFocal ? state.content.dateLabel : formatDateLabel(c.createdAt);
   const quotedDateLabel = c.createdAt ? formatDateLabel(c.createdAt) : "";
@@ -62,6 +64,7 @@ function PostCardComponent(
   return (
     <div
       ref={ref}
+      data-tweetsnap-quoted-mode={nested ? (isCompactQuote ? "compact" : "full") : undefined}
       style={{
         background: nested ? colors.quotedBg : colors.bg,
         color: colors.text,
@@ -118,49 +121,49 @@ function PostCardComponent(
           Even though the 40px avatar is the same height as the 2-line text block
           (2 × 20px line-height = 40px), using `align-items: center` ensures
           consistent centering and matches X.com's authentic layout. */}
-      <div style={{
-        display: "flex",
-        alignItems: "center",
-        gap: tokens.spacing.authorGap,
-        // Reserve space on the right for the branding logo (X logo 27px or bird 18px).
-        // When BrandingMode.NONE, no space is reserved.
-        paddingRight: nested || appearance.brandingMode === "none"
-          ? 0
-          : tokens.icons.logoSize + 8,
-      }}>
-        <Avatar
-          author={{
-            name: c.displayName, username: c.username,
-            avatarUrl: c.avatarUrl, verified: c.verified, verifiedVariant: c.verifiedVariant,
-          }}
-          theme={appearance.theme}
-          customSize={tokens.avatar.size}
-        />
-        {/* Text column — display name row + @username row.
-            minWidth: 0 lets the flex child shrink properly so text-overflow
-            ellipsis works on long display names. */}
-        <div style={{ display: "flex", flexDirection: "column", minWidth: 0, flex: 1, gap: 0 }}>
-          {/* Display name + verified badge row.
-              X.com uses display: flex; align-items: center on this row, with
-              margin-left: 2px on the badge (no gap utility — the 2px is
-              baked into the badge wrapper). We replicate exactly. */}
-          <div style={{
+      {isCompactQuote ? (
+        <div
+          style={{
             display: "flex",
             alignItems: "center",
-            gap: 0, // no gap — badge uses its own marginLeft: 2px
-            minHeight: tokens.typography.bodyLineHeight,
-          }}>
-            <span style={{
-              fontWeight: tokens.typography.displayNameWeight,
-              color: colors.text,
-              fontSize: tokens.typography.displayNameSize,
-              lineHeight: `${tokens.typography.bodyLineHeight}px`,
+            gap: 6,
+            minWidth: 0,
+          }}
+        >
+          <Avatar
+            author={{
+              name: c.displayName,
+              username: c.username,
+              avatarUrl: c.avatarUrl,
+              verified: c.verified,
+              verifiedVariant: c.verifiedVariant,
+            }}
+            theme={appearance.theme}
+            customSize={Math.max(18, Math.round(tokens.avatar.size * 0.72))}
+          />
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 3,
+              minWidth: 0,
+              flex: 1,
               whiteSpace: "nowrap",
               overflow: "hidden",
-              textOverflow: "ellipsis",
-              flexShrink: 0,
-              maxWidth: "calc(100% - 30px)", // leave room for badge if present
-            }}>
+            }}
+          >
+            <span
+              style={{
+                fontWeight: tokens.typography.displayNameWeight,
+                color: colors.text,
+                fontSize: tokens.typography.displayNameSize,
+                lineHeight: `${tokens.typography.bodyLineHeight}px`,
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                flexShrink: 1,
+                minWidth: 0,
+              }}
+            >
               {c.displayName || "Display Name"}
             </span>
             {c.verified && (
@@ -169,33 +172,102 @@ function PostCardComponent(
                 variant={c.verifiedVariant || "blue"}
               />
             )}
-          </div>
-          {/* @username row — sibling div below the name row, same line-height. */}
-          <div style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 3,
-            color: colors.textMuted,
-            fontSize: tokens.typography.usernameSize,
-            fontWeight: tokens.typography.usernameWeight,
-            lineHeight: `${tokens.typography.bodyLineHeight}px`,
-          }}>
-            <span style={{
-              whiteSpace: "nowrap",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-            }}>
+            <span
+              style={{
+                color: colors.textMuted,
+                fontSize: tokens.typography.usernameSize,
+                fontWeight: tokens.typography.usernameWeight,
+                lineHeight: `${tokens.typography.bodyLineHeight}px`,
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                flexShrink: 2,
+                minWidth: 0,
+              }}
+            >
               @{c.username || "username"}
             </span>
-            {nested && quotedDateLabel && (
-              <>
-                <span>·</span>
-                <span>{quotedDateLabel}</span>
-              </>
-            )}
           </div>
         </div>
-      </div>
+      ) : (
+        <div style={{
+          display: "flex",
+          alignItems: "center",
+          gap: tokens.spacing.authorGap,
+          // Reserve space on the right for the branding logo (X logo 27px or bird 18px).
+          // When BrandingMode.NONE, no space is reserved.
+          paddingRight: nested || appearance.brandingMode === "none"
+            ? 0
+            : tokens.icons.logoSize + 8,
+        }}>
+          <Avatar
+            author={{
+              name: c.displayName, username: c.username,
+              avatarUrl: c.avatarUrl, verified: c.verified, verifiedVariant: c.verifiedVariant,
+            }}
+            theme={appearance.theme}
+            customSize={tokens.avatar.size}
+          />
+          {/* Text column — display name row + @username row.
+              minWidth: 0 lets the flex child shrink properly so text-overflow
+              ellipsis works on long display names. */}
+          <div style={{ display: "flex", flexDirection: "column", minWidth: 0, flex: 1, gap: 0 }}>
+            {/* Display name + verified badge row.
+                X.com uses display: flex; align-items: center on this row, with
+                margin-left: 2px on the badge (no gap utility — the 2px is
+                baked into the badge wrapper). We replicate exactly. */}
+            <div style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 0, // no gap — badge uses its own marginLeft: 2px
+              minHeight: tokens.typography.bodyLineHeight,
+            }}>
+              <span style={{
+                fontWeight: tokens.typography.displayNameWeight,
+                color: colors.text,
+                fontSize: tokens.typography.displayNameSize,
+                lineHeight: `${tokens.typography.bodyLineHeight}px`,
+                whiteSpace: "nowrap",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                flexShrink: 0,
+                maxWidth: "calc(100% - 30px)", // leave room for badge if present
+              }}>
+                {c.displayName || "Display Name"}
+              </span>
+              {c.verified && (
+                <VerifiedBadge
+                  size={tokens.icons.verifiedBadgeSize}
+                  variant={c.verifiedVariant || "blue"}
+                />
+              )}
+            </div>
+            {/* @username row — sibling div below the name row, same line-height. */}
+            <div style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 3,
+              color: colors.textMuted,
+              fontSize: tokens.typography.usernameSize,
+              fontWeight: tokens.typography.usernameWeight,
+              lineHeight: `${tokens.typography.bodyLineHeight}px`,
+            }}>
+              <span style={{
+                whiteSpace: "nowrap",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+              }}>
+                @{c.username || "username"}
+              </span>
+              {nested && quotedDateLabel && (
+                <>
+                  <span>·</span>
+                  <span>{quotedDateLabel}</span>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* "Replying to" indicator */}
       {c.inReplyToUsername && !nested && (
@@ -209,10 +281,10 @@ function PostCardComponent(
       )}
 
       {/* TWEET BODY — same size for parent and quoted */}
-      {(c.text || "").length > 0 && (
+      {(displayText || "").length > 0 && (
         <div style={{ marginTop: tokens.spacing.bodyTopMargin }}>
           <TweetText
-            text={c.text}
+            text={displayText}
             accentColor={nested ? colors.text : colors.birdBlue}
             textColor={colors.text}
             fontSize={tokens.typography.bodySize}
@@ -235,8 +307,8 @@ function PostCardComponent(
         );
       })()}
 
-      {/* Quoted tweet — recursive */}
-      {thread.showQuotedPost && c.quotedPost && (
+      {/* Quoted tweet — recursive (skipped inside compact quote previews) */}
+      {!isCompactQuote && thread.showQuotedPost && c.quotedPost && (
         <div style={{ marginTop: tokens.spacing.quoteTopMargin }}>
           <PostCard state={state} post={c.quotedPost} nested depth={depth + 1} />
         </div>

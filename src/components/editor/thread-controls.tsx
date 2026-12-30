@@ -11,6 +11,7 @@ export function ThreadControls() {
   const setShowParentPost = useEditorStore((s) => s.setShowParentPost);
   const setShowParentMedia = useEditorStore((s) => s.setShowParentMedia);
   const setShowQuotedPost = useEditorStore((s) => s.setShowQuotedPost);
+  const setQuotedPostDisplay = useEditorStore((s) => s.setQuotedPostDisplay);
   const post = useEditorStore((s) => s.state.post);
 
   // Thread detection: either provider-found descendants (threadPosts) OR
@@ -20,7 +21,11 @@ export function ThreadControls() {
   const ancestorCount = post?.parentChain?.length ?? 0;
   const hasThread = descendantCount > 0 || ancestorCount > 0;
   const hasParent = !!post?.inReplyToId;
-  const hasQuote = !!post?.quotedPost;
+  const hasQuote =
+    !!post?.quotedPost ||
+    (post?.parentChain ?? []).some((p) => !!p.quotedPost) ||
+    (post?.threadPosts ?? []).some((p) => !!p.quotedPost);
+  const quotedDisplay = thread.quotedPostDisplay ?? "full";
 
   // Total thread size for the "Full thread" button label.
   // = ancestors + focal (1) + descendants.
@@ -186,6 +191,46 @@ export function ThreadControls() {
           disabled={!hasQuote}
         />
       </div>
+
+      {/* Quoted post display mode — Full vs Compact preview */}
+      {hasQuote && thread.showQuotedPost && (
+        <div className="space-y-1.5 pt-1">
+          <Label className="text-xs font-medium text-foreground">Quoted post length</Label>
+          <div className="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => setQuotedPostDisplay("full")}
+              aria-pressed={quotedDisplay === "full"}
+              className={cn(
+                "h-8 rounded-md text-xs font-medium border transition-colors",
+                quotedDisplay === "full"
+                  ? "bg-foreground text-background border-foreground"
+                  : "bg-background text-foreground/70 border-border hover:bg-muted"
+              )}
+            >
+              Full
+            </button>
+            <button
+              type="button"
+              onClick={() => setQuotedPostDisplay("compact")}
+              aria-pressed={quotedDisplay === "compact"}
+              className={cn(
+                "h-8 rounded-md text-xs font-medium border transition-colors",
+                quotedDisplay === "compact"
+                  ? "bg-foreground text-background border-foreground"
+                  : "bg-background text-foreground/70 border-border hover:bg-muted"
+              )}
+            >
+              Compact
+            </button>
+          </div>
+          <p className="text-[11px] text-muted-foreground">
+            {quotedDisplay === "compact"
+              ? "Shows a short preview of long quoted posts with their media."
+              : "Shows the complete quoted post."}
+          </p>
+        </div>
+      )}
     </section>
   );
 }

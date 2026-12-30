@@ -92,6 +92,25 @@ export function selectThreadPosts(state: EditorState): PostModel[] {
   return [focal];
 }
 
+/** Shorten long quoted-post text at a clean word boundary for compact preview mode. */
+export const COMPACT_QUOTE_MAX_CHARS = 280;
+
+export function truncateQuotedText(
+  text: string,
+  maxChars = COMPACT_QUOTE_MAX_CHARS,
+): string {
+  if (!text || text.length <= maxChars) return text;
+  let slice = text.slice(0, maxChars);
+  const nextChar = text[maxChars];
+  if (nextChar && !/\s/.test(nextChar)) {
+    const lastSpace = Math.max(slice.lastIndexOf(" "), slice.lastIndexOf("\n"));
+    if (lastSpace > Math.floor(maxChars * 0.6)) {
+      slice = slice.slice(0, lastSpace);
+    }
+  }
+  return `${slice.replace(/[\s,;:–—-]+$/, "")}…`;
+}
+
 /** Videos visible in the current card, including recursively quoted posts. */
 export function selectRenderedVideos(state: EditorState): MediaItem[] {
   const videos: MediaItem[] = [];
