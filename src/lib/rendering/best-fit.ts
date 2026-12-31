@@ -2,7 +2,7 @@ import type { EditorState, OutputRatioId } from "@/models/editor";
 import type { PostModel } from "@/models/post";
 import { RATIOS } from "@/config/ratios";
 import { getTokens, scaleTokens } from "@/config/tweet-tokens";
-import { selectThreadPosts } from "@/lib/editor-view";
+import { selectThreadPosts, truncateQuotedText } from "@/lib/editor-view";
 
 export type BestFitResult = {
   ratioId: Exclude<OutputRatioId, "best-fit">;
@@ -25,11 +25,27 @@ function mediaHeight(post: PostModel | null | undefined, availableWidth: number)
   if (media.length === 1) {
     const item = media[0];
     if (item.width && item.height) {
-      return Math.min(506, availableWidth * (item.height / item.width));
+      return availableWidth * (item.height / item.width);
     }
-    return Math.min(320, availableWidth * 0.65);
+    return Math.min(360, availableWidth * 0.65);
   }
-  return media.length === 2 ? Math.min(300, availableWidth * 0.62) : 280;
+  return media.length === 2 ? Math.min(320, availableWidth * 0.62) : 280;
+}
+
+function cardHeight(post: PostModel | null | undefined, availableWidth: number): number {
+  const card = post?.card;
+  if (!card) return 0;
+  if (card.layout === "summary" || !card.imageUrl) return 112;
+  if (card.imageWidth && card.imageHeight) {
+    return Math.min(320, availableWidth * (card.imageHeight / card.imageWidth)) + 24;
+  }
+  return Math.min(300, availableWidth * 0.52) + 24;
+}
+
+function pollHeight(post: PostModel | null | undefined): number {
+  const choices = post?.poll?.choices?.length ?? 0;
+  if (choices === 0) return 0;
+  return choices * 38 + 24;
 }
 
 function estimatePostHeight(
@@ -37,14 +53,16 @@ function estimatePostHeight(
   width: number,
   post: PostModel | null | undefined,
   focal: boolean,
+  isCompactQuote = false,
 ): number {
   const tokens = scaleTokens(
-    getTokens("parent"),
+    getTokens(isCompactQuote ? "quoted" : "parent"),
     state.appearance.textSize / 15,
     state.appearance.padding / 100,
   );
   const availableWidth = Math.max(80, width - tokens.spacing.cardPaddingX * 2);
-  const text = focal ? state.content.text : post?.text ?? "";
+  const rawText = focal ? state.content.text : post?.text ?? "";
+  const text = isCompactQuote ? truncateQuotedText(rawText) : rawText;
   const lines = textLineCount(text, availableWidth, tokens.typography.bodySize);
   const minimalist = state.appearance.style === "minimalist";
 
@@ -54,11 +72,19 @@ function estimatePostHeight(
   }
   const media = mediaHeight(post, availableWidth);
   if (media > 0) height += tokens.spacing.mediaTopMargin + media;
-  if (state.thread.showQuotedPost && post?.quotedPost) {
-    height += tokens.spacing.quoteTopMargin;
-    height += Math.min(360, estimatePostHeight(state, availableWidth, post.quotedPost, false));
+  if (!isCompactQuote) {
+    const poll = pollHeight(post);
+    if (poll > 0) height += tokens.spacing.mediaTopMargin + poll;
+    const card = cardHeight(post, availableWidth);
+    if (card > 0) height += tokens.spacing.mediaTopMargin + card;
+    if (state.thread.showQuotedPost && post?.quotedPost) {
+      height += tokens.spacing.quoteTopMargin;
+      const compact = (state.thread.quotedPostDisplay ?? "full") === "compact";
+      const qHeight = estimatePostHeight(state, availableWidth, post.quotedPost, false, compact);
+      height += compact ? Math.min(480, qHeight) : qHeight;
+    }
   }
-  if (!minimalist) height += tokens.spacing.footerTopMargin + tokens.icons.footerIconSize;
+  if (!minimalist && !isCompactQuote) height += tokens.spacing.footerTopMargin + tokens.icons.footerIconSize;
   return Math.ceil(height);
 }
 

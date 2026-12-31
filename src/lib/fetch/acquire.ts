@@ -2,6 +2,7 @@ import type { PostModel } from "@/models/post";
 import { isAbortError } from "./http";
 import { acquireFromFxTwitter } from "./fxtwitter";
 import { hydrateOEmbed, hydrateSyndication } from "./hydrate";
+import { extractFirstExternalUrl, fetchOgCard } from "./og";
 
 export type AcquireMeta = {
   provider: "fxtwitter" | "syndication" | "oembed";
@@ -19,6 +20,17 @@ export type AcquireResult =
  *
  * HTML scraping of x.com is intentionally not in this path.
  */
+async function enrichWithOgFallback(post: PostModel, signal?: AbortSignal): Promise<PostModel> {
+  if (post.card || post.media.length > 0 || post.quotedPost || post.poll) {
+    return post;
+  }
+  const externalUrl = extractFirstExternalUrl(post.text);
+  if (!externalUrl) return post;
+  const og = await fetchOgCard(externalUrl, signal);
+  if (!og) return post;
+  return { ...post, card: og };
+}
+
 export async function acquirePost(
   id: string,
   username?: string,
@@ -27,7 +39,11 @@ export async function acquirePost(
   try {
     const fromFx = await acquireFromFxTwitter(id, { signal });
     if (fromFx) {
-      return { ok: true, post: fromFx, meta: { provider: "fxtwitter" } };
+      return {
+        ok: true,
+        post: await enrichWithOgFallback(fromFx, signal),
+        meta: { provider: "fxtwitter" },
+      };
     }
   } catch (e) {
     if (isAbortError(e)) throw e;
@@ -36,7 +52,11 @@ export async function acquirePost(
   try {
     const fromSyn = await hydrateSyndication(id, signal);
     if (fromSyn) {
-      return { ok: true, post: fromSyn, meta: { provider: "syndication" } };
+      return {
+        ok: true,
+        post: await enrichWithOgFallback(fromSyn, signal),
+        meta: { provider: "syndication" },
+      };
     }
   } catch (e) {
     if (isAbortError(e)) throw e;
@@ -45,7 +65,11 @@ export async function acquirePost(
   try {
     const fromOe = await hydrateOEmbed(id, username, signal);
     if (fromOe && fromOe.text) {
-      return { ok: true, post: fromOe, meta: { provider: "oembed" } };
+      return {
+        ok: true,
+        post: await enrichWithOgFallback(fromOe, signal),
+        meta: { provider: "oembed" },
+      };
     }
   } catch (e) {
     if (isAbortError(e)) throw e;

@@ -19,10 +19,32 @@ export type TextSegment =
   | { kind: "url"; value: string; url: string; display: string };
 
 // Compiled-once regexes. URL must be matched first (longest prefix).
-const URL_RE = /(https?:\/\/[^\s<]+[^\s<.)!?,])/gi;
+const URL_RE = /(https?:\/\/[^\s<]+)/gi;
 const MENTION_RE = /(^|\s)(@[A-Za-z0-9_]{1,15})/g;
-const HASHTAG_RE = /(^|\s)(#[A-Za-z0-9_]+)/g;
+const HASHTAG_RE = /(^|\s)(#[\p{L}\p{M}\p{N}_]+)/gu;
 const CASHTAG_RE = /(^|\s)(\$[A-Za-z]{1,8})/g;
+
+/** Trim trailing punctuation from URLs while keeping balanced parentheses (e.g. Wikipedia). */
+function trimUrlTail(raw: string): string {
+  let url = raw;
+  while (url.length > 0) {
+    const last = url[url.length - 1];
+    if (/[.,!?;:'"\]}>]/.test(last)) {
+      url = url.slice(0, -1);
+      continue;
+    }
+    if (last === ")") {
+      const opens = (url.match(/\(/g) ?? []).length;
+      const closes = (url.match(/\)/g) ?? []).length;
+      if (closes > opens) {
+        url = url.slice(0, -1);
+        continue;
+      }
+    }
+    break;
+  }
+  return url;
+}
 
 type Match = {
   start: number;
@@ -43,7 +65,8 @@ function findAll(text: string, re: RegExp, kind: TextSegment["kind"]): Match[] {
     const fullMatch = m[0];
     const hasPrefixGroup = m.length > 2;
     const leadingSpace = hasPrefixGroup ? (m[1] || "") : ""; // (^|\s) group
-    const body = hasPrefixGroup ? m[2] : (m[1] || fullMatch);
+    const rawBody = hasPrefixGroup ? m[2] : (m[1] || fullMatch);
+    const body = kind === "url" ? trimUrlTail(rawBody) : rawBody;
     if (!body) continue;
     const matchStart = m.index + leadingSpace.length;
     const matchEnd = matchStart + body.length;

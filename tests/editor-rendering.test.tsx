@@ -202,3 +202,46 @@ test("store supports editing thread tweets individually and editing quoted posts
   assert.match(compactMarkup, /Edited quoted text/);
   assert.match(compactMarkup, /Quoted Author/);
 });
+
+test("TweetText supports balanced-paren URLs and Unicode hashtags", () => {
+  const segments = parseTweetSegments(
+    "See https://en.wikipedia.org/wiki/Bihar_(disambiguation). #बिहार #History",
+  );
+  assert.ok(
+    segments.some(
+      (s) => s.kind === "url" && s.url === "https://en.wikipedia.org/wiki/Bihar_(disambiguation)",
+    ),
+  );
+  assert.ok(segments.some((s) => s.kind === "hashtag" && s.value === "#बिहार"));
+  assert.ok(segments.some((s) => s.kind === "hashtag" && s.value === "#History"));
+});
+
+test("summary link cards and polls render cleanly", () => {
+  const focal = post("10", "Academic link and poll");
+  focal.card = {
+    url: "https://link.springer.com/book/123",
+    title: "Art and Politics",
+    siteName: "link.springer.com",
+    imageUrl: "https://pbs.twimg.com/card_img/123/thumb?format=jpg&name=280x280_2",
+    imageWidth: 153,
+    imageHeight: 153,
+    layout: "summary",
+  };
+  focal.poll = {
+    choices: [
+      { label: "Option A", count: 70, percent: 70 },
+      { label: "Option B", count: 30, percent: 30 },
+    ],
+    totalVotes: 100,
+    ended: true,
+  };
+  const state = editorState(focal);
+  const markup = renderToStaticMarkup(<PostCard state={state} />);
+  assert.match(markup, /data-tweetsnap-card-layout="summary"/);
+  assert.match(markup, /Art and Politics/);
+  assert.match(markup, /data-tweetsnap-poll/);
+  assert.match(markup, /Option A/);
+  assert.match(markup, /70%/);
+  assert.match(markup, /100 votes/);
+  assert.match(markup, /Final results/);
+});

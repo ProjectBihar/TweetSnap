@@ -1,37 +1,47 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
-import { AlertCircle, ClipboardPaste, Link as LinkIcon } from "lucide-react";
+import { useState, useEffect, useCallback, useRef } from "react";
+import { AlertCircle, ClipboardPaste, Link as LinkIcon, RefreshCw } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { useEditorStore } from "@/store/editor-store";
 import { fetchPostFromUrl } from "@/lib/fetch/client";
-import { parseTweetUrl } from "@/lib/fetch/urls";
+import { extractTweetUrl, parseTweetUrl } from "@/lib/fetch/urls";
+
+function resolveInputUrl(raw: string): string {
+  const trimmed = (raw || "").trim();
+  if (!trimmed) return "";
+  if (parseTweetUrl(trimmed).ok) return trimmed;
+  return extractTweetUrl(trimmed) ?? trimmed;
+}
 
 export function SourceInput() {
   const state = useEditorStore((s) => s.state);
   const setSourceUrl = useEditorStore((s) => s.setSourceUrl);
   const loadPostIntoEditor = useEditorStore((s) => s.loadPostIntoEditor);
-
   const setFetchStatus = useEditorStore((s) => s.setFetchStatus);
 
   const [status, setStatus] = useState<"idle" | "loading" | "ok" | "error">("idle");
   const [errorMsg, setErrorMsg] = useState("");
+  const abortRef = useRef<AbortController | null>(null);
 
-  const doFetch = useCallback(async (url: string, signal: AbortSignal) => {
-    setFetchStatus("loading");
-    const result = await fetchPostFromUrl(url, signal);
-    if (signal.aborted || (!result.ok && result.reason === "aborted")) return;
-    if (result.ok) {
-      loadPostIntoEditor(result.post);
-      setStatus("ok");
-      setFetchStatus("ok");
-      setErrorMsg("");
-    } else {
-      setStatus("error");
-      setFetchStatus("error");
-      setErrorMsg(result.error);
-    }
-  }, [loadPostIntoEditor, setFetchStatus]);
+  const doFetch = useCallback(
+    async (url: string, signal: AbortSignal, bypassCache = false) => {
+      setFetchStatus("loading");
+      const result = await fetchPostFromUrl(url, signal, { bypassCache });
+      if (signal.aborted || (!result.ok && result.reason === "aborted")) return;
+      if (result.ok) {
+        loadPostIntoEditor(result.post);
+        setStatus("ok");
+        setFetchStatus("ok");
+        setErrorMsg("");
+      } else {
+        setStatus("error");
+        setFetchStatus("error");
+        setErrorMsg(result.error);
+      }
+    },
+    [loadPostIntoEditor, setFetchStatus]
+  );
 
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
@@ -41,35 +51,54 @@ export function SourceInput() {
       setFetchStatus("idle");
       return;
     }
-    const parsed = parseTweetUrl(state.sourceUrl);
+    const candidate = resolveInputUrl(state.sourceUrl);
+    const parsed = parseTweetUrl(candidate);
     if (!parsed.ok) {
       setStatus("error");
       setFetchStatus("error");
       setErrorMsg(parsed.error || "Invalid URL");
       return;
     }
+    if (candidate !== state.sourceUrl) {
+      setSourceUrl(candidate);
+      return;
+    }
     setStatus("loading");
     setFetchStatus("loading");
     setErrorMsg("");
     const ac = new AbortController();
+    abortRef.current = ac;
     const timer = setTimeout(() => {
-      void doFetch(state.sourceUrl, ac.signal);
+      void doFetch(candidate, ac.signal, false);
     }, 600);
     return () => {
       clearTimeout(timer);
       ac.abort();
     };
-  }, [state.sourceUrl, doFetch, setFetchStatus]);
+  }, [state.sourceUrl, doFetch, setFetchStatus, setSourceUrl]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   const onPasteFromClipboard = async () => {
     try {
       const text = await navigator.clipboard.readText();
-      if (text) setSourceUrl(text.trim());
+      if (text) setSourceUrl(resolveInputUrl(text));
     } catch {
       // clipboard read denied — ignore silently
     }
   };
+
+  const onRefresh = () => {
+    const candidate = resolveInputUrl(state.sourceUrl);
+    if (!parseTweetUrl(candidate).ok) return;
+    abortRef.current?.abort();
+    const ac = new AbortController();
+    abortRef.current = ac;
+    setStatus("loading");
+    setErrorMsg("");
+    void doFetch(candidate, ac.signal, true);
+  };
+
+  const canRefresh = parseTweetUrl(resolveInputUrl(state.sourceUrl)).ok && status !== "loading";
 
   return (
     <section className="space-y-2" aria-label="Source">
@@ -84,11 +113,23 @@ export function SourceInput() {
           inputMode="url"
           placeholder="Paste tweet URL"
           value={state.sourceUrl}
-          onChange={(e) => setSourceUrl(e.target.value)}
+          onChange={(e) => setSourceUrl(resolveInputUrl(e.target.value))}
           aria-label="Tweet URL"
-          className="h-9 pl-8 pr-16 text-sm"
+          className="h-9 pl-8 pr-24 text-sm"
         />
         <div className="absolute right-1 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
+          {state.sourceUrl && (
+            <button
+              type="button"
+              aria-label="Refresh post"
+              title="Re-fetch post (bypass cache)"
+              disabled={!canRefresh}
+              onClick={onRefresh}
+              className="p-1.5 rounded hover:bg-muted text-muted-foreground disabled:opacity-40"
+            >
+              <RefreshCw size={13} className={status === "loading" ? "animate-spin" : ""} />
+            </button>
+          )}
           <button
             type="button"
             aria-label="Paste from clipboard"
@@ -102,12 +143,13 @@ export function SourceInput() {
               type="button"
               aria-label="Clear"
               onClick={() => {
+                abortRef.current?.abort();
                 setSourceUrl("");
                 setStatus("idle");
                 setFetchStatus("idle");
                 setErrorMsg("");
               }}
-              className="px-2 py-1 text-xs text-muted-foreground hover:text-foreground"
+              className="px-1.5 py-1 text-xs text-muted-foreground hover:text-foreground"
             >
               Clear
             </button>

@@ -1,6 +1,7 @@
 "use client";
 
 import type { EditorState } from "@/models/editor";
+import { THEME_TOKENS } from "@/config/themes";
 import {
   chooseRecorderMime,
   normalizeExportDimensions,
@@ -244,13 +245,14 @@ async function renderCardBitmap(
   clone: HTMLElement,
   width: number,
   height: number,
+  backgroundColor = "#ffffff",
 ): Promise<ImageBitmap> {
   const { toCanvas } = await import("html-to-image");
   const bgCanvas = await toCanvas(clone, {
     pixelRatio: DPR,
     width,
     height,
-    backgroundColor: "#ffffff",
+    backgroundColor,
     style: {
       transform: "none",
       opacity: "1",
@@ -450,9 +452,10 @@ function createOffscreenClone(cardEl: HTMLElement): {
 
 export async function exportMp4(
   cardEl: HTMLElement,
-  _state: EditorState,
+  state: EditorState,
   onProgress?: Mp4Progress
 ): Promise<{ blob: Blob; mime: string; ext: string }> {
+  const bgFill = THEME_TOKENS[state.appearance.theme].cardBg;
   // Web Audio graph — created SYNCHRONOUSLY inside the click handler so the
   // context starts "running" (created outside a user gesture it stays
   // suspended and we would record silence). It carries the tweet video's
@@ -490,7 +493,7 @@ export async function exportMp4(
 
     // 20–30%: render the card ONCE at full quality.
     onProgress?.(20, 100);
-    const bg = await renderCardBitmap(clone, width, height);
+    const bg = await renderCardBitmap(clone, width, height, bgFill);
     onProgress?.(30, 100);
 
     const canvas = document.createElement("canvas");
@@ -499,7 +502,7 @@ export async function exportMp4(
     const ctx = canvas.getContext("2d")!;
 
     const paintBase = () => {
-      ctx.fillStyle = "#ffffff";
+      ctx.fillStyle = bgFill;
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(bg, 0, 0, canvas.width, canvas.height);
     };
@@ -510,7 +513,7 @@ export async function exportMp4(
       // bitmap transform instead of re-serializing the DOM per frame.
       const drawReveal = (tMs: number) => {
         const t = Math.max(0, Math.min(1, tMs / REVEAL_MS));
-        ctx.fillStyle = "#ffffff";
+        ctx.fillStyle = bgFill;
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         ctx.globalAlpha = Math.min(1, t * 1.4);
         ctx.drawImage(bg, 0, (1 - t) * 24 * DPR, canvas.width, canvas.height);
@@ -609,7 +612,7 @@ export async function exportMp4(
     const drawPlayback = (tMs: number) => {
       if (tMs < timeline.introMs) {
         const reveal = Math.max(0, Math.min(1, tMs / timeline.introMs));
-        ctx.fillStyle = "#ffffff";
+        ctx.fillStyle = bgFill;
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         ctx.save();
         ctx.globalAlpha = Math.min(1, reveal * 1.5);

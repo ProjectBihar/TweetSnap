@@ -1,9 +1,10 @@
-import type { Author, MediaItem, Metrics, PostModel, VerifiedVariant, VideoVariant } from "@/models/post";
+import type { Author, MediaItem, Metrics, PollModel, PostModel, VerifiedVariant, VideoVariant } from "@/models/post";
 
 export type FxStatus = {
   type?: string;
   id?: string;
   text?: string;
+  raw_text?: unknown;
   created_at?: string;
   created_timestamp?: number;
   replies?: unknown;
@@ -21,6 +22,8 @@ export type FxStatus = {
   media?: unknown;
   quote?: unknown;
   card?: unknown;
+  article?: unknown;
+  poll?: unknown;
 };
 
 export type FxEnvelope = {
@@ -257,19 +260,62 @@ function cleanDomain(domain?: string, fallbackUrl?: string): string | undefined 
   return undefined;
 }
 
+function cardLayoutForImage(width?: number, height?: number): "large" | "summary" {
+  if (!width || !height) return "large";
+  // Square/small thumbnails (e.g. 153×153 academic links) look blurry when
+  // stretched full-width — render X's horizontal summary layout instead.
+  const aspect = width / height;
+  if (width < 320 || aspect < 1.25) return "summary";
+  return "large";
+}
+
 export function normalizeFxCard(raw: FxStatus): PostModel["card"] | undefined {
   const card = asRecord(raw.card);
-  if (Object.keys(card).length === 0) return undefined;
+  if (Object.keys(card).length > 0) {
+    const url = asString(card.url) ?? "";
+    const title = asString(card.title) ?? "";
+    const description = asString(card.description);
+    const imageObj = asRecord(card.image);
+    const imageUrl =
+      asString(imageObj.url) ??
+      asString(card.image) ??
+      asString(card.thumbnail_url);
+    const imageWidth = asCount(imageObj.width);
+    const imageHeight = asCount(imageObj.height);
+    const siteName = cleanDomain(asString(card.domain) ?? asString(card.site_name), url);
 
-  const url = asString(card.url) ?? "";
-  const title = asString(card.title) ?? "";
-  const description = asString(card.description);
-  const imageObj = asRecord(card.image);
+    if (title || description || imageUrl) {
+      return {
+        url,
+        title,
+        description,
+        imageUrl,
+        imageWidth,
+        imageHeight,
+        siteName,
+        layout: imageUrl ? cardLayoutForImage(imageWidth, imageHeight) : "summary",
+      };
+    }
+  }
+
+  return normalizeFxArticle(raw);
+}
+
+export function normalizeFxArticle(raw: FxStatus): PostModel["card"] | undefined {
+  const article = asRecord(raw.article);
+  if (Object.keys(article).length === 0) return undefined;
+  const title = asString(article.title) ?? "";
+  const description = asString(article.preview_text) ?? asString(article.description);
+  const cover = asRecord(article.cover_media);
+  const mediaInfo = asRecord(cover.media_info);
   const imageUrl =
-    asString(imageObj.url) ??
-    asString(card.image) ??
-    asString(card.thumbnail_url);
-  const siteName = cleanDomain(asString(card.domain) ?? asString(card.site_name), url);
+    asString(mediaInfo.original_img_url) ??
+    asString(cover.url) ??
+    asString(article.cover_image);
+  const imageWidth = asCount(mediaInfo.original_img_width);
+  const imageHeight = asCount(mediaInfo.original_img_height);
+  const id = asString(article.id);
+  const url = asString(article.url) ?? (id ? `https://x.com/i/article/${id}` : "");
 
   if (!title && !description && !imageUrl) return undefined;
   return {
@@ -277,19 +323,69 @@ export function normalizeFxCard(raw: FxStatus): PostModel["card"] | undefined {
     title,
     description,
     imageUrl,
-    siteName,
+    imageWidth,
+    imageHeight,
+    siteName: "x.com",
+    layout: imageUrl ? "large" : "summary",
   };
 }
 
-function stripTrailingCardUrl(text: string, cardUrl?: string): string {
+export function normalizeFxPoll(raw: FxStatus): PollModel | undefined {
+  const poll = asRecord(raw.poll);
+  const rawChoices = asArray(poll.choices).map(asRecord);
+  if (rawChoices.length === 0) return undefined;
+  const choices = rawChoices
+    .map((c) => ({
+      label: asString(c.label) ?? "",
+      count: asCount(c.count) ?? 0,
+      percent: asCount(c.percentage) ?? asCount(c.percent) ?? 0,
+    }))
+    .filter((c) => c.label.length > 0);
+  if (choices.length === 0) return undefined;
+  const totalVotes =
+    asCount(poll.total_votes) ?? choices.reduce((sum, c) => sum + c.count, 0);
+  const endsAt = asString(poll.ends_at);
+  const ended = endsAt ? Date.parse(endsAt) < Date.now() : undefined;
+  return { choices, totalVotes, ended };
+}
+
+function comparableUrlKey(input: string): string {
+  try {
+    const u = new URL(input);
+    const host = u.hostname.toLowerCase().replace(/^www\./, "");
+    const path = u.pathname.replace(/\/+$/, "").toLowerCase();
+    return `${host}${path}`;
+  } catch {
+    return input.replace(/\/+$/, "").toLowerCase();
+  }
+}
+
+function stripTrailingCardUrl(text: string, cardUrl?: string, raw?: FxStatus): string {
   if (!text || !cardUrl) return text;
   const trimmed = text.trimEnd();
-  const normalizedTarget = cardUrl.replace(/\/+$/, "");
   const match = /(https?:\/\/[^\s]+)$/.exec(trimmed);
   if (!match) return text;
-  const trailing = match[1].replace(/\/+$/, "");
-  if (trailing.toLowerCase() !== normalizedTarget.toLowerCase()) return text;
-  return trimmed.slice(0, match.index).trimEnd();
+  const trailing = match[1];
+  const targetKey = comparableUrlKey(cardUrl);
+  const trailingKey = comparableUrlKey(trailing);
+  if (trailingKey === targetKey) {
+    return trimmed.slice(0, match.index).trimEnd();
+  }
+  // Check raw_text.facets in case the trailing URL is a t.co shortlink or redirected URL.
+  const facets = asArray(asRecord(raw?.raw_text).facets).map(asRecord);
+  const matchesFacet = facets.some((f) => {
+    if (asString(f.type) !== "url") return false;
+    const replacement = asString(f.replacement);
+    const original = asString(f.original);
+    return (
+      (original && comparableUrlKey(original) === trailingKey && replacement && comparableUrlKey(replacement) === targetKey) ||
+      (replacement && comparableUrlKey(replacement) === trailingKey)
+    );
+  });
+  if (matchesFacet) {
+    return trimmed.slice(0, match.index).trimEnd();
+  }
+  return text;
 }
 
 /** Intermediate node used by the thread graph (ids + authors, no nested thread). */
@@ -301,6 +397,7 @@ export type FxNode = {
   createdAt: string;
   media: MediaItem[];
   card?: PostModel["card"];
+  poll?: PollModel;
   inReplyToId?: string;
   inReplyToUsername?: string;
   quoted?: FxStatus;
@@ -313,10 +410,11 @@ export function fxStatusToNode(raw: FxStatus, fallbackHandle?: string): FxNode |
   const id = asString(raw.id);
   const author = normalizeFxAuthor(raw.author, fallbackHandle);
   const card = normalizeFxCard(raw);
-  const text = stripTrailingCardUrl(asString(raw.text) ?? "", card?.url);
+  const poll = normalizeFxPoll(raw);
+  const text = stripTrailingCardUrl(asString(raw.text) ?? "", card?.url, raw);
   const media = normalizeFxMedia(raw);
   if (!id) return null;
-  if (!text && media.length === 0 && !card) return null;
+  if (!text && media.length === 0 && !card && !poll) return null;
   if (!author.username) return null;
   return {
     id,
@@ -326,6 +424,7 @@ export function fxStatusToNode(raw: FxStatus, fallbackHandle?: string): FxNode |
     createdAt: createdAtIso(raw),
     media,
     card,
+    poll,
     inReplyToId: replyToIdOf(raw),
     inReplyToUsername: replyToHandle(raw),
     quoted: raw.quote && typeof raw.quote === "object" ? (raw.quote as FxStatus) : undefined,
@@ -343,6 +442,7 @@ export function nodeToPost(node: FxNode, quotedPost?: PostModel): PostModel {
     createdAt: node.createdAt,
     media: node.media,
     card: node.card,
+    poll: node.poll,
     inReplyToId: node.inReplyToId,
     inReplyToUsername: node.inReplyToUsername,
     quotedPost,

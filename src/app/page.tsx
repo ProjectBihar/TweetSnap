@@ -176,6 +176,12 @@ export default function Home() {
   // actually carries media (own, quoted, or thread members'). When OFF, the
   // preview + exports render a text-only card via stripPostMedia().
   const [includeMedia, setIncludeMedia] = useState(true);
+  const currentPostId = state.post?.id;
+  /* eslint-disable react-hooks/set-state-in-effect */
+  useEffect(() => {
+    setIncludeMedia(true);
+  }, [currentPostId]);
+  /* eslint-enable react-hooks/set-state-in-effect */
   const postHasMedia = useMemo(() => {
     const has = (p?: PostModel | null): boolean =>
       !!p && ((p.media?.length ?? 0) > 0

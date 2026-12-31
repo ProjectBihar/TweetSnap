@@ -1,4 +1,6 @@
 # Completed
+- [x] Full robustness pass: Snowflake-ID thread ordering/recovery (fixes same-second missing `3/n`), deeper ancestor filling (`MAX_PARENT_FILLS = 20`), alternate URLs (`mobile.x.com`, `fxtwitter`, `vxtwitter`, pasted share text), cache refresh button, summary vs large cover link cards, X Articles, Polls, SSRF-safe server-side OG `<head>` fallback, manual link-card editor, Unicode hashtags & balanced-paren URLs, sticky image error fixes, tall-thread fractional DPR clamping, dynamic export media decode wait, and dark-mode MP4 background support.
+- [x] Recover disconnected same-author thread segments when a tweet in the middle of a thread has a missing `replying_to` link.
 - [x] Match X.com body typography by setting `TweetText` `letterSpacing` to `normal`.
 - [x] Expand Edit details to support tweet-by-tweet thread editing (parents, main, descendants) and quoted-post editing in both Full and Compact modes.
 - [x] Add Full vs Compact display mode for quoted posts (short 280-char preview with media, alongside full quoted post).

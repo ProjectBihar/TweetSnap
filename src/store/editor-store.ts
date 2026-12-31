@@ -138,6 +138,7 @@ type Store = {
   // Granular thread & quoted-post editing
   updateThreadPost: (target: PostEditTarget, patch: PostPatch) => void;
   updateQuotedPost: (target: PostEditTarget, patch: PostPatch) => void;
+  updatePostCard: (target: PostEditTarget, card: PostModel["card"] | undefined) => void;
   fetchStatus: "idle" | "loading" | "ok" | "error";
   setFetchStatus: (s: "idle" | "loading" | "ok" | "error") => void;
 };
@@ -177,12 +178,11 @@ export const useEditorStore = create<Store>()(
         set((s) => {
           const descendantCount = post.threadPosts?.length ?? 0;
           const ancestorCount = post.parentChain?.length ?? 0;
-          const hasThread = descendantCount > 0 || ancestorCount > 0;
           // Auto-enable full-thread mode when there are descendants (forward
           // thread continuation). When only ancestors exist, stay in
-          // this-post mode but auto-show the parent context.
-          const autoMode = descendantCount > 0 ? "full-thread" : s.state.thread.mode;
-          const autoShowParent = ancestorCount > 0 ? true : s.state.thread.showParentPost;
+          // this-post mode with parent context shown until the user clicks Full thread.
+          const autoMode = descendantCount > 0 ? "full-thread" : "this-post";
+          const autoShowParent = ancestorCount > 0;
 
           return {
             state: {
@@ -205,9 +205,9 @@ export const useEditorStore = create<Store>()(
               },
               thread: {
                 ...s.state.thread,
-                mode: hasThread ? autoMode : s.state.thread.mode,
+                mode: autoMode,
                 showParentPost: autoShowParent,
-                showQuotedPost: post.quotedPost ? true : s.state.thread.showQuotedPost,
+                showQuotedPost: !!post.quotedPost || s.state.thread.showQuotedPost,
               },
             },
           };
@@ -325,6 +325,20 @@ export const useEditorStore = create<Store>()(
                   quotedPost: applyPostPatch(item.quotedPost, patch),
                 };
               }),
+            },
+          };
+        }),
+
+      updatePostCard: (target, card) =>
+        set((s) => {
+          if (!s.state.post) return s;
+          return {
+            state: {
+              ...s.state,
+              post: updatePostAtTarget(s.state.post, target, (item) => ({
+                ...item,
+                card,
+              })),
             },
           };
         }),

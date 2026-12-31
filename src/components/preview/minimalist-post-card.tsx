@@ -7,6 +7,7 @@ import { formatRelativeTime } from "@/lib/sanitize";
 import { Avatar } from "./author-row";
 import { LinkCard } from "./link-card";
 import { MediaBlock } from "./media-block";
+import { PollBlock } from "./poll-block";
 import { TweetText } from "./tweet-text";
 import { VerifiedBadge, CardLogo, brandingLogoColor } from "./verified-badge";
 import { PostCard } from "./post-card";
@@ -216,9 +217,10 @@ export const MinimalistPostCard = forwardRef<HTMLDivElement, MinimalistProps>(
           </div>
         )}
 
-        {/* MEDIA — own media + optionally parent's media (showParentMedia) */}
+        {/* MEDIA — own media + optionally parent's media when parent card is NOT already rendered */}
         {(() => {
-          const parentMedia = (state.thread.showParentMedia && c.parentPost?.media)
+          const showingParentCard = !suppressContext && state.thread.showParentPost && !!c.parentPost;
+          const parentMedia = (!showingParentCard && state.thread.showParentMedia && c.parentPost?.media)
             ? c.parentPost.media
             : [];
           const allMedia = [...parentMedia, ...c.media];
@@ -229,6 +231,17 @@ export const MinimalistPostCard = forwardRef<HTMLDivElement, MinimalistProps>(
             </div>
           );
         })()}
+
+        {/* POLL */}
+        {c.poll && (
+          <div style={{ marginTop: tokens.spacing.mediaTopMargin }}>
+            <PollBlock
+              poll={c.poll}
+              theme={appearance.theme}
+              borderRadius={tokens.card.mediaBorderRadius}
+            />
+          </div>
+        )}
 
         {/* LINK CARD — cover preview for shared links */}
         {c.card && (

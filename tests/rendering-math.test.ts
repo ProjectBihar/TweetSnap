@@ -38,7 +38,9 @@ test("shrinkToFit leaves auto-height ratios unchanged", () => {
 test("PNG calculation caps large and Apple canvases", () => {
   assert.equal(pngPixelRatio({ width: 550, height: 400 }), 3);
   assert.equal(pngPixelRatio({ width: 550, height: 2_000 }, { threadCount: 4 }), 5);
-  assert.equal(pngPixelRatio({ width: 720, height: 5_000 }, { threadCount: 12, isApple: true }), 1);
+  // 5000px tall exceeds Apple's 4096px max canvas dimension, so DPR scales below 1 cleanly.
+  assert.equal(pngPixelRatio({ width: 720, height: 5_000 }, { threadCount: 12, isApple: true }), 0.81);
+  assert.equal(pngPixelRatio({ width: 720, height: 20_000 }, { threadCount: 20, isApple: false }), 0.81);
 });
 
 test("PDF and video exporter calculations are deterministic", () => {

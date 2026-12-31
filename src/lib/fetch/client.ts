@@ -11,7 +11,7 @@ export type FetchResult =
   | { ok: false; error: string; reason: "invalid_url" | "fetch_failed" | "unavailable" | "aborted" };
 
 const CLIENT_CACHE_TTL_MS = 10 * 60 * 1000;
-const CLIENT_CACHE_KEY = "tweetsnap-post-cache-v2";
+const CLIENT_CACHE_KEY = "tweetsnap-post-cache-v3";
 
 type ClientCacheEntry = { post: PostModel; at: number };
 
@@ -61,7 +61,8 @@ const RETRY_BACKOFF_MS = 2000;
  */
 export async function fetchPostFromUrl(
   url: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  options?: { bypassCache?: boolean }
 ): Promise<FetchResult> {
   if (!url) return { ok: false, error: "URL is required", reason: "invalid_url" };
 
@@ -71,16 +72,19 @@ export async function fetchPostFromUrl(
   }
   const id = parsed.postId;
 
-  const cached = cacheGet(id);
-  if (cached) return { ok: true, post: cached };
+  if (!options?.bypassCache) {
+    const cached = cacheGet(id);
+    if (cached) return { ok: true, post: cached };
+  }
 
-  return runFetch(url, id, signal);
+  return runFetch(url, id, signal, !!options?.bypassCache);
 }
 
 async function runFetch(
   url: string,
   id: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  bypassCache = false
 ): Promise<FetchResult> {
   try {
     const fromFx = await acquireFromFxTwitter(id, { signal });
@@ -101,7 +105,7 @@ async function runFetch(
       const res = await fetch("/api/fetch-post", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url }),
+        body: JSON.stringify({ url, refresh: bypassCache }),
         signal,
       });
 

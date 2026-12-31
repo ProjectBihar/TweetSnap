@@ -26,6 +26,7 @@ export function EditDetails() {
   const setQuotedPostDisplay = useEditorStore((s) => s.setQuotedPostDisplay);
   const updateThreadPost = useEditorStore((s) => s.updateThreadPost);
   const updateQuotedPost = useEditorStore((s) => s.updateQuotedPost);
+  const updatePostCard = useEditorStore((s) => s.updatePostCard);
 
   const [selectedKey, setSelectedKey] = useState<string>("focal");
 
@@ -395,6 +396,140 @@ export function EditDetails() {
             />
           </div>
         </div>
+      )}
+
+      {/* Link preview / OG card editor — edit, add, or remove manually */}
+      {activeEntry.post && (
+        <details className="border rounded-md p-2 space-y-2" open={!!activeEntry.post.card}>
+          <summary className="cursor-pointer text-xs font-semibold text-foreground select-none flex items-center justify-between">
+            <span>Link preview card</span>
+            {activeEntry.post.card && (
+              <span className="text-[11px] font-normal text-muted-foreground">
+                {activeEntry.post.card.siteName || "Active"}
+              </span>
+            )}
+          </summary>
+          <div className="space-y-2 pt-2">
+            <div className="space-y-1">
+              <Label htmlFor="card-title" className="text-xs text-muted-foreground">Title</Label>
+              <Input
+                id="card-title"
+                value={activeEntry.post.card?.title ?? ""}
+                onChange={(e) => {
+                  const prev = activeEntry.post?.card;
+                  const title = e.target.value;
+                  if (!title && !prev?.siteName && !prev?.description && !prev?.imageUrl && !prev?.url) {
+                    updatePostCard(activeEntry.target, undefined);
+                    return;
+                  }
+                  updatePostCard(activeEntry.target, {
+                    url: prev?.url ?? "",
+                    title,
+                    description: prev?.description,
+                    imageUrl: prev?.imageUrl,
+                    imageWidth: prev?.imageWidth,
+                    imageHeight: prev?.imageHeight,
+                    siteName: prev?.siteName,
+                    layout: prev?.layout,
+                  });
+                }}
+                placeholder="Article or page title"
+                className="h-8 text-sm"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="card-domain" className="text-xs text-muted-foreground">Domain</Label>
+              <Input
+                id="card-domain"
+                value={activeEntry.post.card?.siteName ?? ""}
+                onChange={(e) => {
+                  const prev = activeEntry.post?.card;
+                  const siteName = e.target.value;
+                  if (!siteName && !prev?.title && !prev?.description && !prev?.imageUrl) {
+                    updatePostCard(activeEntry.target, undefined);
+                    return;
+                  }
+                  updatePostCard(activeEntry.target, {
+                    url: prev?.url ?? "",
+                    title: prev?.title ?? "",
+                    description: prev?.description,
+                    imageUrl: prev?.imageUrl,
+                    imageWidth: prev?.imageWidth,
+                    imageHeight: prev?.imageHeight,
+                    siteName: siteName || undefined,
+                    layout: prev?.layout,
+                  });
+                }}
+                placeholder="example.com"
+                className="h-8 text-sm"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="card-image-url" className="text-xs text-muted-foreground">Cover image URL</Label>
+              <Input
+                id="card-image-url"
+                type="url"
+                value={activeEntry.post.card?.imageUrl ?? ""}
+                onChange={(e) => {
+                  const prev = activeEntry.post?.card;
+                  const imageUrl = e.target.value.trim();
+                  if (!imageUrl && !prev?.title && !prev?.description && !prev?.siteName) {
+                    updatePostCard(activeEntry.target, undefined);
+                    return;
+                  }
+                  updatePostCard(activeEntry.target, {
+                    url: prev?.url ?? "",
+                    title: prev?.title ?? "",
+                    description: prev?.description,
+                    imageUrl: imageUrl || undefined,
+                    siteName: prev?.siteName,
+                    layout: prev?.layout,
+                  });
+                }}
+                placeholder="https://pbs.twimg.com/…"
+                className="h-8 text-sm"
+              />
+            </div>
+            {activeEntry.post.card && (
+              <>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {(["large", "summary"] as const).map((layout) => {
+                    const active = (activeEntry.post?.card?.layout ?? "large") === layout;
+                    return (
+                      <button
+                        key={layout}
+                        type="button"
+                        onClick={() => {
+                          if (!activeEntry.post?.card) return;
+                          updatePostCard(activeEntry.target, {
+                            ...activeEntry.post.card,
+                            layout,
+                          });
+                        }}
+                        aria-pressed={active}
+                        className={cn(
+                          "h-7 rounded text-[11px] font-medium border capitalize transition-colors",
+                          active
+                            ? "bg-foreground text-background border-foreground"
+                            : "bg-background text-foreground/70 border-border hover:bg-muted"
+                        )}
+                      >
+                        {layout}
+                      </button>
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => updatePostCard(activeEntry.target, undefined)}
+                  className="text-[11px] text-muted-foreground hover:text-foreground underline"
+                >
+                  Remove link card
+                </button>
+              </>
+            )}
+          </div>
+        </details>
       )}
     </div>
   );

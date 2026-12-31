@@ -16,6 +16,7 @@ export type RenderPostContent = {
   lang?: string;
   source?: string;
   card?: PostModel["card"];
+  poll?: PostModel["poll"];
   parentPost?: PostModel;
   customDateLabel?: string;
   customTimeLabel?: string;
@@ -53,6 +54,7 @@ export function resolveRenderPost(
       lang: source?.lang,
       source: source?.source,
       card: source?.card,
+      poll: source?.poll,
       parentPost: source?.parentPost,
       customDateLabel: source?.customDateLabel,
       customTimeLabel: source?.customTimeLabel,
@@ -75,6 +77,7 @@ export function resolveRenderPost(
       lang: source.lang,
       source: source.source,
       card: source.card,
+      poll: source.poll,
       parentPost: source.parentPost,
       customDateLabel: source.customDateLabel,
       customTimeLabel: source.customTimeLabel,

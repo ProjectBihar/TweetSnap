@@ -83,6 +83,20 @@ export type Entity = {
   url?: string; // expanded URL for urls; profile URL for mentions
 };
 
+export const PollChoiceSchema = z.object({
+  label: z.string(),
+  count: z.number(),
+  percent: z.number(),
+});
+export type PollChoice = z.infer<typeof PollChoiceSchema>;
+
+export const PollSchema = z.object({
+  choices: z.array(PollChoiceSchema),
+  totalVotes: z.number(),
+  ended: z.boolean().optional(),
+});
+export type PollModel = z.infer<typeof PollSchema>;
+
 export const PostModelSchema: z.ZodType<PostModel> = z.lazy(() =>
   z.object({
     id: z.string(),
@@ -99,6 +113,8 @@ export const PostModelSchema: z.ZodType<PostModel> = z.lazy(() =>
     quotedPost: PostModelSchema.optional(),
     /** Card preview (link unfurls, like Twitter's article summaries). */
     card: z.any().optional(),
+    /** Poll data (choices, percentages, total votes). */
+    poll: PollSchema.optional(),
     /** Direct parent (single-level, for backwards compat).
      *  Prefer `parentChain` for the full ancestor walk. */
     parentPost: PostModelSchema.optional(),
@@ -135,14 +151,19 @@ export type PostModel = {
   inReplyToUsername?: string;
   /** Quoted / embedded tweet — recursively rendered. */
   quotedPost?: PostModel;
-  /** Card preview (link unfurls). */
+  /** Card preview (link unfurls / X Articles). */
   card?: {
     url: string;
     title: string;
     description?: string;
     imageUrl?: string;
+    imageWidth?: number;
+    imageHeight?: number;
     siteName?: string;
+    layout?: "large" | "summary";
   };
+  /** Poll attached to this post. */
+  poll?: PollModel;
   /** Direct parent (single-level, for backwards compat).
    *  Prefer `parentChain` for the full ancestor walk. */
   parentPost?: PostModel;

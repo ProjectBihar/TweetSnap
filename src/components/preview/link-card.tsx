@@ -21,16 +21,31 @@ function resolveDomain(card: NonNullable<PostModel["card"]>): string {
   return "";
 }
 
+function shouldUseSummaryLayout(card: NonNullable<PostModel["card"]>): boolean {
+  if (card.layout === "summary") return true;
+  if (card.layout === "large") return false;
+  if (!card.imageUrl) return true;
+  if (card.imageWidth && card.imageHeight) {
+    return card.imageWidth < 320 || card.imageWidth / card.imageHeight < 1.25;
+  }
+  return false;
+}
+
 /**
  * X-style link preview card.
  *
- * When a cover image is present, renders the full-width rounded cover photo
- * with the article title overlaid in a dark pill at the bottom-left and
- * "From <domain>" underneath — matching X's large summary card layout.
- * Falls back to a compact text card if there is no cover image or it fails.
+ * - Large cover card (landscape cover image): full-width rounded cover photo
+ *   with the article title overlaid in a dark pill at the bottom-left and
+ *   "From <domain>" underneath.
+ * - Summary card (square/small thumbnail, e.g. 153×153 academic links):
+ *   horizontal card with crisp square thumbnail on the left and domain /
+ *   title / description on the right.
+ * - Text-only fallback: clean bordered card if there is no cover image or
+ *   it fails to load.
  */
 function LinkCardBase({ card, theme, borderRadius = 16 }: LinkCardProps) {
-  const [imageFailed, setImageFailed] = useState(false);
+  // Key error state by image URL so editing/replacing the URL immediately recovers.
+  const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
 
   const isDark = theme === "dark";
   const borderColor = isDark ? "#2F3336" : "#CFD9DE";
@@ -39,11 +54,12 @@ function LinkCardBase({ card, theme, borderRadius = 16 }: LinkCardProps) {
   const textMuted = isDark ? "#71767B" : "#536471";
 
   const domain = resolveDomain(card);
-  const showCover = !!card.imageUrl && !imageFailed;
+  const imageOk = !!card.imageUrl && failedImageUrl !== card.imageUrl;
+  const isSummary = shouldUseSummaryLayout(card);
 
-  if (showCover) {
+  if (imageOk && !isSummary) {
     return (
-      <div data-tweetsnap-link-card style={{ width: "100%" }}>
+      <div data-tweetsnap-link-card data-tweetsnap-card-layout="large" style={{ width: "100%" }}>
         <div
           style={{
             position: "relative",
@@ -59,7 +75,7 @@ function LinkCardBase({ card, theme, borderRadius = 16 }: LinkCardProps) {
             alt={card.title || domain || "Link preview"}
             crossOrigin="anonymous"
             referrerPolicy="no-referrer"
-            onError={() => setImageFailed(true)}
+            onError={() => setFailedImageUrl(card.imageUrl ?? null)}
             style={{
               width: "100%",
               maxHeight: 320,
@@ -115,30 +131,96 @@ function LinkCardBase({ card, theme, borderRadius = 16 }: LinkCardProps) {
   return (
     <div
       data-tweetsnap-link-card
+      data-tweetsnap-card-layout="summary"
       style={{
         width: "100%",
         border: `1px solid ${borderColor}`,
         borderRadius,
         overflow: "hidden",
         background: surfaceBg,
-        padding: "10px 12px",
+        display: "flex",
+        alignItems: "stretch",
       }}
     >
-      {domain && (
-        <div style={{ color: textMuted, fontSize: 12, marginBottom: 2 }}>
-          {domain}
+      {imageOk && (
+        <div
+          style={{
+            width: 112,
+            minHeight: 112,
+            flexShrink: 0,
+            borderRight: `1px solid ${borderColor}`,
+            background: isDark ? "#15161A" : "#EFF3F4",
+            overflow: "hidden",
+          }}
+        >
+          <img
+            src={card.imageUrl}
+            alt={card.title || domain || "Link preview"}
+            crossOrigin="anonymous"
+            referrerPolicy="no-referrer"
+            onError={() => setFailedImageUrl(card.imageUrl ?? null)}
+            style={{
+              width: "100%",
+              height: "100%",
+              objectFit: "cover",
+              display: "block",
+            }}
+          />
         </div>
       )}
-      {card.title && (
-        <div style={{ color: textColor, fontSize: 14, fontWeight: 600, lineHeight: 1.35 }}>
-          {card.title}
-        </div>
-      )}
-      {card.description && (
-        <div style={{ color: textMuted, fontSize: 13, lineHeight: 1.4, marginTop: 2 }}>
-          {card.description}
-        </div>
-      )}
+      <div
+        style={{
+          flex: 1,
+          minWidth: 0,
+          padding: "10px 12px",
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "center",
+          gap: 2,
+        }}
+      >
+        {domain && (
+          <div
+            style={{
+              color: textMuted,
+              fontSize: 12,
+              lineHeight: "16px",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {domain}
+          </div>
+        )}
+        {card.title && (
+          <div
+            style={{
+              color: textColor,
+              fontSize: 14,
+              fontWeight: 600,
+              lineHeight: 1.35,
+            }}
+          >
+            {card.title}
+          </div>
+        )}
+        {card.description && (
+          <div
+            style={{
+              color: textMuted,
+              fontSize: 13,
+              lineHeight: 1.35,
+              display: "-webkit-box",
+              WebkitLineClamp: 2,
+              WebkitBoxOrient: "vertical",
+              overflow: "hidden",
+            }}
+          >
+            {card.description}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

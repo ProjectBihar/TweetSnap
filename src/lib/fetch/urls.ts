@@ -5,14 +5,34 @@ import { z } from "zod";
  *
  * Accepts:
  *   https://x.com/{user}/status/{id}
+ *   https://mobile.x.com/{user}/status/{id}
  *   https://twitter.com/{user}/status/{id}
+ *   https://mobile.twitter.com/{user}/status/{id}
+ *   https://x.com/i/web/status/{id}
+ *   https://fxtwitter.com/{user}/status/{id} (and vxtwitter/fixupx/fixvx)
  *   https://x.com/{user}/status/{id}/photo/1
  *   https://x.com/{user}/status/{id}?s=20&t=abc
- *   https://t.co/abc123  → not supported (would require a HEAD request to resolve)
  *
- * Returns the numeric ID as a string, or null if invalid.
+ * Also supports extracting a valid tweet URL from pasted share text.
  */
 const POST_ID_RE = /\/status\/(\d+)/i;
+
+const ALLOWED_HOSTS = new Set([
+  "x.com",
+  "www.x.com",
+  "mobile.x.com",
+  "twitter.com",
+  "www.twitter.com",
+  "mobile.twitter.com",
+  "fxtwitter.com",
+  "www.fxtwitter.com",
+  "vxtwitter.com",
+  "www.vxtwitter.com",
+  "fixupx.com",
+  "www.fixupx.com",
+  "fixvx.com",
+  "www.fixvx.com",
+]);
 
 export const UrlParseResultSchema = z.object({
   ok: z.boolean(),
@@ -34,29 +54,31 @@ export function parseTweetUrl(input: string): UrlParseResult {
   }
 
   const host = parsed.hostname.toLowerCase();
-  const isTwitter = host === "twitter.com" || host === "www.twitter.com" || host === "mobile.twitter.com";
-  const isX = host === "x.com" || host === "www.x.com";
-  if (!isTwitter && !isX) {
+  if (!ALLOWED_HOSTS.has(host)) {
     return { ok: false, error: "URL must be from x.com or twitter.com" };
   }
 
   const m = POST_ID_RE.exec(parsed.pathname);
   if (!m) return { ok: false, error: "URL must contain a /status/{id} path" };
   const postId = m[1];
-  // Twitter IDs have been snowflake-based since 2010 (typically 18-19 digits),
-  // but very old tweets have short numeric IDs (e.g. tweet 20 is Jack Dorsey's
-  // first tweet). Accept any positive integer.
   if (!/^\d+$/.test(postId)) return { ok: false, error: "Post ID must be numeric" };
 
   const usernameMatch = /^\/([^/]+)\/status\//i.exec(parsed.pathname);
-  const username = usernameMatch?.[1] && usernameMatch[1] !== "i" ? usernameMatch[1] : undefined;
+  const candidateUser = usernameMatch?.[1];
+  const username =
+    candidateUser && candidateUser.toLowerCase() !== "i" && candidateUser.toLowerCase() !== "web"
+      ? candidateUser
+      : undefined;
 
   return { ok: true, postId, username };
 }
 
 /** Find the first usable X/Twitter post URL inside text shared by another app. */
 export function extractTweetUrl(input: string): string | null {
-  const candidates = (input || "").match(/(?:https?:\/\/)?(?:www\.|mobile\.)?(?:x\.com|twitter\.com)\/[^\s<>"']+/gi) ?? [];
+  const candidates =
+    (input || "").match(
+      /(?:https?:\/\/)?(?:www\.|mobile\.)?(?:x\.com|twitter\.com|fxtwitter\.com|vxtwitter\.com|fixupx\.com|fixvx\.com)\/[^\s<>"']+/gi
+    ) ?? [];
 
   for (const raw of candidates) {
     const candidate = raw

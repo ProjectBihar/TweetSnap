@@ -195,17 +195,26 @@ export async function waitForExportMedia(
   doc?: Document | null,
   capMs = 2500,
 ): Promise<void> {
+  const imgs = Array.from(root.querySelectorAll("img"));
+  // Scale wait cap dynamically for multi-image threads (up to 6s).
+  const effectiveCapMs = Math.min(6000, Math.max(capMs, 1500 + imgs.length * 400));
   const work = (async () => {
-    const imgs = Array.from(root.querySelectorAll("img"));
     await Promise.all(
-      imgs.map((img) =>
-        img.complete
-          ? Promise.resolve()
-          : new Promise<void>((resolve) => {
-              img.addEventListener("load", () => resolve(), { once: true });
-              img.addEventListener("error", () => resolve(), { once: true });
-            })
-      )
+      imgs.map(async (img) => {
+        if (!img.complete) {
+          await new Promise<void>((resolve) => {
+            img.addEventListener("load", () => resolve(), { once: true });
+            img.addEventListener("error", () => resolve(), { once: true });
+          });
+        }
+        if (img.naturalWidth > 0 && typeof img.decode === "function") {
+          try {
+            await img.decode();
+          } catch {
+            /* ignore decode errors — export proceeds */
+          }
+        }
+      })
     );
     if (doc?.fonts) {
       try {
@@ -216,7 +225,7 @@ export async function waitForExportMedia(
     }
     await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
   })();
-  await Promise.race([work, new Promise<void>((done) => setTimeout(done, capMs))]);
+  await Promise.race([work, new Promise<void>((done) => setTimeout(done, effectiveCapMs))]);
 }
 
 export function measureCard(el: HTMLElement): { width: number; height: number; backgroundColor: string } {

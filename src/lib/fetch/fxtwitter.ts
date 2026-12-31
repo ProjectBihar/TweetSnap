@@ -12,7 +12,7 @@ import type { PostModel } from "@/models/post";
 const FX_BASE = "https://api.fxtwitter.com/2";
 const STATUS_TIMEOUT_MS = 8000;
 const PARENT_FILL_TIMEOUT_MS = 5000;
-const MAX_PARENT_FILLS = 5;
+const MAX_PARENT_FILLS = 20;
 
 export type AcquireSignal = { signal?: AbortSignal };
 
@@ -97,11 +97,42 @@ export async function acquireFromFxTwitter(
     .filter((n): n is NonNullable<typeof n> => !!n);
 
   const known = new Set<string>([focal.id, ...extraNodes.map((n) => n.id)]);
-  if (focal.inReplyToId && !known.has(focal.inReplyToId)) {
-    const filled = await fillMissingParents(focal.inReplyToId, known, opts);
+
+  // Walk missing parents starting from the EARLIEST known node with an
+  // unfetched `inReplyToId` (not only focal.inReplyToId). This repairs
+  // truncated chains where /2/thread stopped mid-way up.
+  const findNextMissingParent = (): string | undefined => {
+    if (focal.inReplyToId && !known.has(focal.inReplyToId)) return focal.inReplyToId;
+    for (const node of extraNodes) {
+      if (node.inReplyToId && !known.has(node.inReplyToId)) return node.inReplyToId;
+    }
+    return undefined;
+  };
+
+  let missingParent = findNextMissingParent();
+  if (missingParent) {
+    const filled = await fillMissingParents(missingParent, known, opts);
     for (const s of filled) {
       const n = fxStatusToNode(s);
       if (n) extraNodes.push(n);
+    }
+
+    // If we found an earlier ancestor and originally had to fall back to /2/status
+    // (or had no extras), try /2/thread on the oldest known node to pick up any
+    // remaining siblings in the thread.
+    if (extraRaw.length === 0 && extraNodes.length > 0 && !opts.signal?.aborted) {
+      const oldest = extraNodes[extraNodes.length - 1];
+      const rootEnv = await fetchFx("thread", oldest.id, opts, PARENT_FILL_TIMEOUT_MS);
+      if (rootEnv) {
+        const { extras: rootExtras } = collectFxStatuses(rootEnv);
+        for (const s of rootExtras) {
+          const n = fxStatusToNode(s);
+          if (n && !known.has(n.id)) {
+            known.add(n.id);
+            extraNodes.push(n);
+          }
+        }
+      }
     }
   }
 

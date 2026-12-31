@@ -357,18 +357,29 @@ function normalizeCard(raw: RawTweet): PostModel["card"] | undefined {
   const bv = card.binding_values || {};
   const title = bv.title?.string_value || bv.title;
   const description = bv.description?.string_value || bv.description;
-  const imageUrl =
-    bv.thumbnail_image_large?.image_value?.url ||
-    bv.thumbnail_image?.image_value?.url;
-  const siteName = bv.vanity_url?.string_value || bv.vanity_url;
+  const imageObj =
+    bv.thumbnail_image_large?.image_value ||
+    bv.thumbnail_image?.image_value;
+  const imageUrl = imageObj?.url;
+  const imageWidth = typeof imageObj?.width === "number" ? imageObj.width : undefined;
+  const imageHeight = typeof imageObj?.height === "number" ? imageObj.height : undefined;
+  const rawSiteName = bv.vanity_url?.string_value || bv.vanity_url;
+  const siteName = typeof rawSiteName === "string" ? rawSiteName.replace(/^www\./i, "") : undefined;
   const url = card.url || bv.card_url?.string_value;
   if (!title && !description && !imageUrl) return undefined;
+  const cardName = typeof card.name === "string" ? card.name.toLowerCase() : "";
+  const isSummaryName = cardName.includes("summary") && !cardName.includes("large_image");
+  const isSmallOrSquare =
+    !!imageWidth && !!imageHeight && (imageWidth < 320 || imageWidth / imageHeight < 1.25);
   return {
     url: url || "",
     title: title || "",
     description,
     imageUrl,
+    imageWidth,
+    imageHeight,
     siteName,
+    layout: !imageUrl || isSummaryName || isSmallOrSquare ? "summary" : "large",
   };
 }
 
@@ -426,6 +437,7 @@ export function normalizeSyndication(raw: unknown): PostModel | null {
   const media = normalizeMedia(d);
   const user = d.user || {};
   const quotedPost = normalizeQuotedPost(d);
+  const parentPost = d.parent ? (normalizeSyndication(d.parent) ?? undefined) : undefined;
 
   // Extract in-reply-to username from entities.mentions if available.
   let inReplyToUsername: string | undefined;
@@ -448,8 +460,10 @@ export function normalizeSyndication(raw: unknown): PostModel | null {
     inReplyToId: d.in_reply_to_status_id_str || undefined,
     inReplyToUsername,
     quotedPost,
+    parentPost,
+    parentChain: parentPost ? [parentPost] : undefined,
     card: normalizeCard(d),
-    isThread: false, // set by caller after thread walking
+    isThread: !!parentPost, // set by caller after thread walking
     threadPosts: [], // set by caller after thread walking
     lang: d.lang,
     source: undefined, // syndication doesn't expose the source client string reliably

@@ -89,7 +89,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  let body: { url?: string };
+  let body: { url?: string; refresh?: boolean };
   try {
     body = await req.json();
   } catch {
@@ -107,7 +107,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const cached = cacheGet(parsed.postId);
+  const cached = body.refresh ? undefined : cacheGet(parsed.postId);
   if (cached) {
     return NextResponse.json({
       ok: true,

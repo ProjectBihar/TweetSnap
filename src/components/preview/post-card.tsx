@@ -7,6 +7,7 @@ import { formatTimeLabel, formatDateLabel, formatCount, formatRelativeTime } fro
 import { Avatar } from "./author-row";
 import { LinkCard } from "./link-card";
 import { MediaBlock } from "./media-block";
+import { PollBlock } from "./poll-block";
 import { TweetText } from "./tweet-text";
 import { VerifiedBadge, CardLogo, brandingLogoColor } from "./verified-badge";
 import { TwitterIcons } from "./twitter-icons";
@@ -312,6 +313,13 @@ function PostCardComponent(
         );
       })()}
 
+      {/* Poll */}
+      {c.poll && !isCompactQuote && (
+        <div style={{ marginTop: tokens.spacing.mediaTopMargin }}>
+          <PollBlock poll={c.poll} theme={appearance.theme} borderRadius={tokens.card.mediaBorderRadius} />
+        </div>
+      )}
+
       {/* Quoted tweet — recursive (skipped inside compact quote previews) */}
       {!isCompactQuote && thread.showQuotedPost && c.quotedPost && (
         <div style={{ marginTop: tokens.spacing.quoteTopMargin }}>
@@ -319,8 +327,8 @@ function PostCardComponent(
         </div>
       )}
 
-      {/* Link card */}
-      {c.card && !nested && (
+      {/* Link card (also shown inside non-compact quoted tweets) */}
+      {c.card && !isCompactQuote && (
         <div style={{ marginTop: tokens.spacing.mediaTopMargin }}>
           <LinkCard card={c.card} theme={appearance.theme} borderRadius={tokens.card.mediaBorderRadius} />
         </div>
@@ -500,6 +508,16 @@ function ThreadItem({
           <div style={{ marginTop: tokens.spacing.mediaTopMargin }}>
             <MediaBlock
               media={content.media}
+              theme={appearance.theme}
+              borderRadius={tokens.card.mediaBorderRadius}
+            />
+          </div>
+        )}
+
+        {content.poll && (
+          <div style={{ marginTop: tokens.spacing.mediaTopMargin }}>
+            <PollBlock
+              poll={content.poll}
               theme={appearance.theme}
               borderRadius={tokens.card.mediaBorderRadius}
             />

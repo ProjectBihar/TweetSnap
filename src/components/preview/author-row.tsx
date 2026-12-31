@@ -25,7 +25,7 @@ type Props = {
  * first initial, so layout never collapses.
  */
 function AvatarBase({ author, theme, size = "standard", customSize }: Props) {
-  const [errored, setErrored] = useState(false);
+  const [erroredUrl, setErroredUrl] = useState<string | null>(null);
 
   const px = customSize ?? (size === "small" ? 20 : size === "compact" ? 32 : 40);
   const fallbackInitial = (author.name || author.username || "?")
@@ -34,7 +34,7 @@ function AvatarBase({ author, theme, size = "standard", customSize }: Props) {
   const placeholderBg = theme === "dark" ? "#1F2026" : "#CFD9DE";
   const textColor = theme === "dark" ? "#71767B" : "#536471";
 
-  if (!author.avatarUrl || errored) {
+  if (!author.avatarUrl || erroredUrl === author.avatarUrl) {
     return (
       <div
         aria-hidden
@@ -79,7 +79,8 @@ function AvatarBase({ author, theme, size = "standard", customSize }: Props) {
         width={px}
         height={px}
         crossOrigin="anonymous"
-        onError={() => setErrored(true)}
+        referrerPolicy="no-referrer"
+        onError={() => setErroredUrl(author.avatarUrl ?? null)}
         style={{
           width: "100%",
           height: "100%",

@@ -15,13 +15,17 @@ export function pngPixelRatio(
   const { width, height } = normalizeExportDimensions(dimensions.width, dimensions.height);
   const threadCount = Math.max(1, options.threadCount ?? 1);
   let ratio = threadCount > 1 ? (threadCount > 10 ? 3 : 5) : 3;
-  ratio = Math.min(ratio, Math.max(1, Math.floor(MAX_CANVAS_DIMENSION / width)));
-  ratio = Math.min(ratio, Math.max(1, Math.floor(MAX_CANVAS_DIMENSION / height)));
+  // Allow fractional DPR (< 1) when very tall threads exceed browser canvas limits,
+  // so 12+ tweet threads downscale cleanly instead of producing a blank PNG/PDF.
+  const maxDim = options.isApple ? APPLE_MAX_CANVAS_DIMENSION : MAX_CANVAS_DIMENSION;
+  const dimCap = maxDim / Math.max(width, height);
+  ratio = Math.min(ratio, dimCap);
   if (options.isApple) {
-    ratio = Math.min(ratio, Math.max(1, Math.floor(APPLE_MAX_CANVAS_DIMENSION / Math.max(width, height))));
-    ratio = Math.min(ratio, Math.max(1, Math.floor(Math.sqrt(APPLE_MAX_CANVAS_AREA / (width * height)))));
+    const areaCap = Math.sqrt(APPLE_MAX_CANVAS_AREA / (width * height));
+    ratio = Math.min(ratio, areaCap);
   }
-  return ratio;
+  if (ratio >= 1) return Math.floor(ratio);
+  return Math.max(0.25, Math.floor(ratio * 100) / 100);
 }
 
 export function pxToMillimetres(px: number): number {

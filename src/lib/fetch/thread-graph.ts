@@ -1,7 +1,6 @@
 import type { PostModel } from "@/models/post";
 import {
   type FxNode,
-  fxStatusToNode,
   nodeToPost,
   type FxStatus,
 } from "./fx-normalize";
@@ -13,14 +12,27 @@ function sameAuthor(a: FxNode, b: FxNode): boolean {
   return a.author.username.toLowerCase() === b.author.username.toLowerCase();
 }
 
-function timeKey(n: FxNode): number {
-  const t = Date.parse(n.createdAt);
-  if (Number.isFinite(t)) return t;
-  try {
-    return Number(BigInt(n.id));
-  } catch {
+/**
+ * Compare two posts chronologically using Twitter/X Snowflake IDs (millisecond +
+ * sequence precision) when both IDs are numeric. Falls back to `createdAt`
+ * timestamps when IDs are non-numeric (e.g. fixtures or synthetic IDs).
+ */
+export function compareChronological(a: FxNode, b: FxNode): number {
+  const aIsSnowflake = /^\d+$/.test(a.id);
+  const bIsSnowflake = /^\d+$/.test(b.id);
+  if (aIsSnowflake && bIsSnowflake) {
+    const aId = BigInt(a.id);
+    const bId = BigInt(b.id);
+    if (aId < bId) return -1;
+    if (aId > bId) return 1;
     return 0;
   }
+  const ta = Date.parse(a.createdAt);
+  const tb = Date.parse(b.createdAt);
+  if (Number.isFinite(ta) && Number.isFinite(tb) && ta !== tb) {
+    return ta - tb;
+  }
+  return a.id.localeCompare(b.id);
 }
 
 function indexNodes(focal: FxNode, extras: FxNode[]): Map<string, FxNode> {
@@ -41,15 +53,15 @@ function childrenIndex(nodes: Map<string, FxNode>): Map<string, FxNode[]> {
     kids.set(n.inReplyToId, list);
   }
   for (const list of kids.values()) {
-    list.sort((a, b) => timeKey(a) - timeKey(b));
+    list.sort(compareChronological);
   }
   return kids;
 }
 
 /**
- * Same-author contiguous chain around focal, using reply-to edges.
- * Falls back to chronological split when the provider gave a thread list
- * without usable reply links.
+ * Same-author contiguous chain around focal, using reply-to edges plus
+ * Snowflake-ordered recovery for disconnected segments (e.g. when a provider
+ * returns `replying_to: null` or omits a deleted tombstone in the middle).
  */
 export function buildSameAuthorThread(
   focal: FxNode,
@@ -91,6 +103,51 @@ export function buildSameAuthorThread(
   if (ancestors.length === 0 && descendants.length === 0) {
     return chronologicalFallback(focal, extras, cap);
   }
+
+  // Some providers (including FxTwitter /2/thread) return all posts of a thread
+  // even when one tweet in the middle has a null/missing `replying_to` link or
+  // was deleted (tombstone). Recover disconnected same-author segments ordered
+  // by Snowflake ID (not 1-second createdAt, which drops same-second tweets!)
+  // while excluding side-branch replies to an already-chained parent.
+  const claimedParents = new Set<string>();
+  for (const n of [...ancestors, focal, ...descendants]) {
+    if (n.inReplyToId) claimedParents.add(n.inReplyToId);
+  }
+  const candidates = extras
+    .filter((n) => !seen.has(n.id) && sameAuthor(n, focal))
+    .sort(compareChronological);
+
+  const disconnected: FxNode[] = [];
+  for (const n of candidates) {
+    if (n.inReplyToId && (seen.has(n.inReplyToId) || claimedParents.has(n.inReplyToId))) {
+      continue;
+    }
+    disconnected.push(n);
+    if (n.inReplyToId) claimedParents.add(n.inReplyToId);
+  }
+
+  if (disconnected.length > 0) {
+    const headNode = ancestors[0] ?? focal;
+    const tailNode = descendants[descendants.length - 1] ?? focal;
+    const earliestIsSameAuthor = ancestors.length === 0 || sameAuthor(ancestors[0], focal);
+
+    const earlier = earliestIsSameAuthor
+      ? disconnected.filter((n) => compareChronological(n, headNode) < 0)
+      : [];
+    const later = disconnected.filter((n) => compareChronological(n, tailNode) > 0);
+
+    let remaining = cap - 1 - ancestors.length - descendants.length;
+    if (earlier.length > 0 && remaining > 0) {
+      const takeEarlier = earlier.slice(-remaining);
+      ancestors.unshift(...takeEarlier);
+      remaining -= takeEarlier.length;
+    }
+    if (later.length > 0 && remaining > 0) {
+      const takeLater = later.slice(0, remaining);
+      descendants.push(...takeLater);
+    }
+  }
+
   return { ancestors, descendants };
 }
 
@@ -101,10 +158,9 @@ function chronologicalFallback(
 ): { ancestors: FxNode[]; descendants: FxNode[] } {
   const same = extras.filter((n) => n.id !== focal.id && sameAuthor(n, focal));
   if (same.length === 0) return { ancestors: [], descendants: [] };
-  const focalT = timeKey(focal);
-  same.sort((a, b) => timeKey(a) - timeKey(b));
-  const ancestors = same.filter((n) => timeKey(n) < focalT);
-  const descendants = same.filter((n) => timeKey(n) >= focalT);
+  same.sort(compareChronological);
+  const ancestors = same.filter((n) => compareChronological(n, focal) < 0);
+  const descendants = same.filter((n) => compareChronological(n, focal) > 0);
   const budget = cap - 1;
   const aTake = Math.min(ancestors.length, budget);
   const dTake = Math.min(descendants.length, Math.max(0, budget - aTake));
